@@ -1,0 +1,15 @@
+secrets/
+.venv/
+*.ogg
+
+# third-party clones, kept out of this repo
+reference/
+
+.DS_Store
+__pycache__/
+
+# raw device logs (serial numbers, packets)
+logs/
+
+# downloaded recordings (raw, encrypted and decoded audio)
+recordings/
