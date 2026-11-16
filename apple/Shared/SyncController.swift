@@ -14,7 +14,7 @@ final class SyncController: ObservableObject {
     static let cooldown: TimeInterval = 20 * 60
     static let macInterval: TimeInterval = 15 * 60
 
-    enum Trigger { case manual, timer, pinConnected }
+    enum Trigger { case manual, timer, pinConnected, appOpened }
 
     @Published private(set) var keys: KeyBundle?
     @Published private(set) var status = "Idle"
@@ -118,9 +118,10 @@ final class SyncController: ObservableObject {
 
     func syncNow(_ trigger: Trigger = .manual) {
         guard let engine, !busy else { return }
-        if trigger == .timer, let last = lastSync, Date().timeIntervalSince(last) < 60 { return }
+        if trigger == .timer || trigger == .appOpened, let last = lastSync, Date().timeIntervalSince(last) < 60 { return }
         busy = true; lastError = nil; progress = nil
         let quiet = trigger != .manual
+        if !quiet { Notifier.requestPermission() }   // asks once, on the first manual sync
         append("── sync (\(trigger)) ──")
         #if os(iOS)
         let bg = UIApplication.shared.beginBackgroundTask(withName: "NotePin sync")
@@ -141,6 +142,13 @@ final class SyncController: ObservableObject {
                 items = store?.items ?? []
                 status = saved.isEmpty ? "Up to date · \(Self.time(now))"
                     : "Pulled \(saved.count) recording\(saved.count == 1 ? "" : "s") · \(Self.time(now))"
+                if !saved.isEmpty {
+                    if quiet {
+                        Notifier.post("New NotePin recordings",
+                                      "\(saved.count) recording\(saved.count == 1 ? "" : "s") synced from your pin.")
+                    }
+                    TranscriptionController.shared.newRecordings(saved)
+                }
                 if let bad = saved.first(where: { $0.entry.decodeError != nil }) {
                     lastError = "Saved raw, but decoding \(bad.session) failed: \(bad.entry.decodeError!)"
                 }

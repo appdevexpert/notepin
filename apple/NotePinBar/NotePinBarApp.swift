@@ -5,15 +5,30 @@ import SwiftUI
 @main
 struct NotePinBarApp: App {
     @StateObject private var sync = SyncController.shared
+    @StateObject private var tx = TranscriptionController.shared
 
     var body: some Scene {
         MenuBarExtra {
-            MenuPanel().environmentObject(sync)
+            MenuPanel().environmentObject(sync).environmentObject(tx)
         } label: {
             Image(systemName: sync.busy ? "arrow.triangle.2.circlepath.circle.fill"
-                  : sync.lastError != nil ? "exclamationmark.circle" : "waveform.circle")
+                  : sync.lastError != nil ? "exclamationmark.circle"
+                  : tx.busy ? "text.bubble.fill" : "waveform.circle")
         }
         .menuBarExtraStyle(.window)
+
+        Window("Transcription", id: "transcription") {
+            TranscriptionSettingsView()
+                .environmentObject(sync).environmentObject(tx)
+                .frame(width: 480, height: 560)
+        }
+        .windowResizability(.contentSize)
+
+        WindowGroup("Transcript", id: "transcript", for: UInt32.self) { $session in
+            TranscriptWindow(session: session)
+                .environmentObject(sync).environmentObject(tx)
+                .frame(minWidth: 520, minHeight: 420)
+        }
 
         Window("NotePin Log", id: "log") {
             LogView()
@@ -69,6 +84,8 @@ struct MenuPanel: View {
             Toggle("Sync automatically every 15 minutes", isOn: $sync.autoSync)
                 .disabled(sync.keys == nil)
                 .font(.callout)
+
+            TranscriptionStrip()
 
             Divider()
 
@@ -134,23 +151,40 @@ struct MenuPanel: View {
 }
 
 struct RecordingRow: View {
+    @EnvironmentObject var tx: TranscriptionController
+    @Environment(\.openWindow) private var openWindow
     let item: RecordingStore.Item
 
     var body: some View {
-        Button {
-            if let u = item.playableURL { NSWorkspace.shared.open(u) }
-        } label: {
-            HStack {
-                Image(systemName: item.entry.decodeError == nil ? "play.circle" : "exclamationmark.triangle")
-                Text(item.started.formatted(date: .abbreviated, time: .shortened))
-                Spacer()
-                Text(SyncController.duration(item)).foregroundStyle(.secondary).monospacedDigit()
+        let _ = tx.revision
+        HStack(spacing: 8) {
+            Button {
+                if let u = item.playableURL { NSWorkspace.shared.open(u) }
+            } label: {
+                HStack {
+                    Image(systemName: item.entry.decodeError == nil ? "play.circle" : "exclamationmark.triangle")
+                    Text(item.started.formatted(date: .abbreviated, time: .shortened))
+                    Spacer()
+                    Text(SyncController.duration(item)).foregroundStyle(.secondary).monospacedDigit()
+                }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            transcriptButton.frame(width: 18)
         }
-        .buttonStyle(.plain)
         .font(.callout)
         .contextMenu {
+            if item.hasTranscript {
+                Button("Show Transcript") { show() }
+                Button("Open Transcript .txt") { NSWorkspace.shared.open(item.transcriptTextURL) }
+            }
+            if tx.activeModel != nil {
+                Button(item.hasTranscript ? "Re-transcribe" : "Transcribe Now") {
+                    item.hasTranscript ? tx.retranscribe(item) : tx.enqueue([item])
+                }
+                .disabled(tx.current == item.session || tx.isQueued(item))
+            }
+            Divider()
             Button("Reveal in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([item.oggURL ?? item.folder.appendingPathComponent("plaud_\(item.session).bin")])
             }
@@ -160,6 +194,95 @@ struct RecordingRow: View {
                     NSPasteboard.general.setString(ogg.path, forType: .string)
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var transcriptButton: some View {
+        if tx.current == item.session {
+            ProgressView().controlSize(.mini).help("Transcribing…")
+        } else if item.hasTranscript {
+            Button { show() } label: { Image(systemName: "text.bubble") }.buttonStyle(.borderless).help("Show transcript")
+        } else if tx.isQueued(item) {
+            Image(systemName: "clock").foregroundStyle(.secondary).help("Waiting to be transcribed")
+        } else if tx.activeModel != nil {
+            Button { tx.enqueue([item]) } label: { Image(systemName: "text.badge.plus") }
+                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Transcribe")
+        }
+    }
+
+    private func show() {
+        NSApp.activate()
+        openWindow(id: "transcript", value: item.session)
+    }
+}
+
+/// One line in the popup: set-up prompt when no model is downloaded, otherwise live status.
+struct TranscriptionStrip: View {
+    @EnvironmentObject var tx: TranscriptionController
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: "text.bubble").foregroundStyle(.tint)
+                if tx.activeModel == nil && !tx.anyInstalling {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Transcribe on this Mac").font(.callout)
+                        Text("Download a Whisper model once; audio stays on your Mac.").font(.caption).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(tx.status).font(.callout).lineLimit(1)
+                }
+                Spacer()
+                if tx.busy {
+                    Button { tx.cancelQueue() } label: { Image(systemName: "stop.circle") }.buttonStyle(.borderless).help("Stop transcribing")
+                }
+                Button(tx.activeModel == nil && !tx.anyInstalling ? "Set Up…" : "Settings…") {
+                    NSApp.activate()
+                    openWindow(id: "transcription")
+                }
+            }
+            if let p = tx.currentProgress { ProgressView(value: p).controlSize(.small) }
+            if let e = tx.lastError { Text(e).font(.caption).foregroundStyle(.red).lineLimit(2) }
+        }
+    }
+}
+
+struct TranscriptWindow: View {
+    @EnvironmentObject var sync: SyncController
+    @EnvironmentObject var tx: TranscriptionController
+    let session: UInt32?
+
+    var body: some View {
+        let _ = tx.revision
+        if let item = sync.items.first(where: { $0.session == session }) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(item.started.formatted(date: .complete, time: .shortened)).font(.headline)
+                        if let t = item.transcript {
+                            Text("\(SyncController.duration(item)) · \(t.language) · \(tx.model(t.model)?.title ?? t.model)")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if let u = item.playableURL { Button("Play") { NSWorkspace.shared.open(u) } }
+                    Button("Open .txt") { NSWorkspace.shared.open(item.transcriptTextURL) }.disabled(!item.hasTranscript)
+                    Button("Re-transcribe") { tx.retranscribe(item) }.disabled(tx.activeModel == nil || tx.busy)
+                }
+                .padding(14)
+                Divider()
+                ScrollView {
+                    Group {
+                        if let t = item.transcript { TranscriptBody(transcript: t) }
+                        else if tx.current == item.session { ProgressView(value: tx.currentProgress ?? 0) { Text("Transcribing…") } }
+                        else { Text("Not transcribed yet.").foregroundStyle(.secondary) }
+                    }
+                    .padding(14)
+                }
+            }
+        } else {
+            Text("Recording not found.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

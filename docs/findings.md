@@ -135,3 +135,19 @@ Sent across all of gate 4: FE10 ×3, cmd 1, 26, 28. No sync-stop, no delete. **A
 - Readings over the day: cmd 9 went 36% (status 0) → 53% → 54% (status 1). GATT `2A19` read **90% every time**, so it looks frozen.
 - **Status byte = charging flag.** It read 1 (53%, 54%) while the pin was on its charger (confirmed by the user) and 0 (36%) earlier, off the charger. Only one off-charger sample so far.
 - The apps read cmd 9 (and 2A19, for the log only) once per sync, right after the handshake. A failed read never fails the sync. The last value and its time are saved, so the popup / iOS screen shows it while the pin is out of range, with the time of the reading once it's more than 20 min old.
+
+## 2026-11-16: On-device transcription (WhisperKit 1.1.1)
+- **Engine:** WhisperKit (Core ML Whisper), in a new `PlaudTranscribe` module inside the PlaudKit package. PlaudKit itself stays free of it.
+- **Models are not bundled.** The user downloads one in the app from `argmaxinc/whisperkit-coreml` on Hugging Face and can delete it there. The app offers three multilingual models; WhisperKit's device table filters what each chip runs well:
+  | Option | Mac (M1 Pro) | iPhone 16 Pro | Download |
+  |---|---|---|---|
+  | Best accuracy (recommended) | `large-v3-v20240930_626MB` | `large-v3-v20240930_turbo_632MB` | 627 / 646 MB |
+  | Balanced | `small` | `small` | 486 MB |
+  | Fast | `base` | `base` | 147 MB |
+- **Storage:** each model lives in its own folder (`~/Library/Application Support/NotePinSync/Models/<id>` on Mac, Application Support/Models on iOS, excluded from backup). Deleting a model removes that folder.
+  - A model counts as installed only after one successful load writes `ready.json`. That load fetches the tokenizer and compiles the model for the chip. The UI shows this step as "Preparing".
+- **Output:** `plaud_<session>.transcript.json` (segments with timings, for fact extraction later) and `plaud_<session>.txt` (readable) sit next to the audio. `index.json` is untouched, so the Python tools still work.
+- **Input:** the `.caf` (Opus) decodes natively in AVFoundation, with no conversion step. VAD chunking is on for long recordings. `[BLANK_AUDIO]`-style markers are dropped.
+- **First result (Mac, `base`):** the 22 s test recording transcribed in 1.6 s. Language auto-detected as `en`. The small model garbles words ("DirectX", "gate 3's still deleted").
+- **Best accuracy (`large-v3-v20240930_626MB`) on the same file:** 2.9 s, word-perfect ("direct access", "Gate 1 and 2 have passed, gate 3 still needed"). The one-time install took 851 s on the M1 Pro, mostly Core ML compiling, and uses 637 MB on disk. This is the right default.
+- **Terminal tool:** `apple/PlaudKit/.build/debug/scribe models | install | delete | file | run`. It shares the model folder with the Mac app.
