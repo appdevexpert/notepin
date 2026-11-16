@@ -13,3 +13,9 @@ logs/
 
 # downloaded recordings (raw, encrypted and decoded audio)
 recordings/
+# Swift / Xcode build output (project is generated from apple/project.yml)
+.build/
+.swiftpm/
+apple/NotePin.xcodeproj/
+apple/build/
+xcuserdata/

@@ -1,0 +1,61 @@
+# xcodegen generate   (run in apple/) → NotePin.xcodeproj
+name: NotePin
+options:
+  bundleIdPrefix: com.appeneure
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    DEVELOPMENT_TEAM: 34MJDM3T45
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  PlaudKit:
+    path: PlaudKit
+targets:
+  NotePinBar:
+    type: application
+    platform: macOS
+    sources: [NotePinBar, Shared]
+    dependencies:
+      - package: PlaudKit
+    info:
+      path: NotePinBar/Info.plist
+      properties:
+        CFBundleDisplayName: NotePin Bar
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.productivity
+        NSBluetoothAlwaysUsageDescription: NotePin Bar connects to your Plaud NotePin to download your recordings.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.appeneure.notepinbar
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: Apple Development
+        ENABLE_HARDENED_RUNTIME: NO
+  NotePinSync:
+    type: application
+    platform: iOS
+    sources: [NotePinSync, Shared]
+    dependencies:
+      - package: PlaudKit
+    info:
+      path: NotePinSync/Info.plist
+      properties:
+        CFBundleDisplayName: NotePin
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSBluetoothAlwaysUsageDescription: NotePin connects to your Plaud NotePin to download your recordings, also in the background.
+        UIBackgroundModes: [bluetooth-central, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.appeneure.notepinsync.rearm]
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.appeneure.notepinsync
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"

@@ -104,3 +104,28 @@ Route A from the notes (consumer API, `pld_ut` cookie), run by `scripts/gate2_ke
 **Battery is still unresolved.** cmd 9 says `0x24` = 36%, while GATT `2a19` still reads `0x5a` = 90% (re-read after gate 4). Check against the Plaud app's display some time. Not important for sync.
 
 Sent across all of gate 4: FE10 ×3, cmd 1, 26, 28. No sync-stop, no delete. **All four gates pass on the NotePin.**
+
+## 2026-11-16: Sync everything (Python) ✅
+- `scripts/sync_all.py`: one connection; lists sessions and pulls every session not already in `recordings/index.json`, oldest first. Each one gets `.bin` (exact bytes) + `.ogg` + an index entry (size, crc32, started, synced_at, ogg or decode_error). `--dry-run` lists only. A failed download sends sync-stop (cmd 29) and waits for the cmd 30 ack. It never deletes anything.
+- Tested: "1 on pin, 1 already synced, 0 new". A multi-file run still needs more recordings on the pin.
+- `scripts/export_keys.py` → `secrets/notepin-keys.json` (format `notepin-keys/1`: serial, SN signature, bind token, RSA key pair). This is the only thing the apps need. It works offline from now on.
+
+## 2026-11-16: Swift port (PlaudKit + plaudctl + apps) ✅ on Mac
+`apple/PlaudKit` is a Swift package with no third-party dependencies: CoreBluetooth, CryptoKit, Security, AudioToolbox.
+- Same send-side allowlist as `pinlink.py` (FE10, cmds 1/3/4/9/26/28/29). Delete/format/firmware can't be expressed; there's a unit test for it.
+- The bind token is masked in the logs.
+- **FE10 ×3 back-to-back with write-with-response and no delay works.** The pin answered 3 × FE12 within 0.6 s, so the Python per-chunk wait isn't needed.
+- CoreBluetooth reports max write 512 B (with response). Manufacturer data in CB includes the `5d 00` company prefix.
+- **`plaudctl list`**: scan → unlock → handshake → list in 1.9 s.
+- **`plaudctl sync` into an empty folder**: 88,832 B in 2.4 s (36.5 KiB/s). `.bin` **byte-identical** to the Python download, `.ogg` **byte-identical** to the Python decoder's output.
+- Swift `RecordingStore` reads and writes the same `index.json` as `sync_all.py`. It ran against `recordings/`: "1 already synced, 0 new", index untouched.
+- New: a `.caf` copy of each recording. Opus packets go into CAF via AudioFile, so QuickTime/afplay/AVAudioPlayer play it with no Ogg support. Checked by decoding with `afconvert`: 22.08 s, mean -20.6 dB, the same as the Ogg.
+- 8 unit tests pass: RFC 8439 ChaCha20, Ogg CRC, zlib CRC, NotePin advert parser, allowlist guard, wire bytes vs gate logs, session cipher + replay, real file vs Python.
+- **NotePin Bar** (macOS menu bar app, `apple/project.yml` → XcodeGen):
+  - Sync Now, auto-sync every 15 min (quiet "pin not nearby" when out of range), recent recordings, Open/Change folder, Import Keys, live log window.
+  - Default folder `~/Documents/NotePin Recordings`. Keys live in `~/Library/Application Support/NotePinSync/notepin-keys.json` (0600). Log in `~/Library/Logs/NotePin/`.
+  - Builds and runs, signed with Apple Development (team 34MJDM3T45). First launch is waiting on the macOS Bluetooth permission prompt.
+- **NotePin (iOS)**:
+  - Import the key bundle via Files → Keychain (`AfterFirstUnlockThisDeviceOnly`), Sync Now with progress, play the CAF, share the `.ogg`. Recordings are visible in the Files app.
+  - Background: `bluetooth-central` + state restoration + a pending connect to the pin's peripheral UUID (saved after the first manual sync). A BGAppRefresh re-arm keeps a 20 min cooldown, so the pin (which re-advertises right after a disconnect) doesn't cause a reconnect loop.
+  - Compiles for the simulator and device SDKs. **Untested on a real iPhone.**
