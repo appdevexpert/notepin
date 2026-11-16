@@ -129,3 +129,9 @@ Sent across all of gate 4: FE10 ×3, cmd 1, 26, 28. No sync-stop, no delete. **A
   - Import the key bundle via Files → Keychain (`AfterFirstUnlockThisDeviceOnly`), Sync Now with progress, play the CAF, share the `.ogg`. Recordings are visible in the Files app.
   - Background: `bluetooth-central` + state restoration + a pending connect to the pin's peripheral UUID (saved after the first manual sync). A BGAppRefresh re-arm keeps a 20 min cooldown, so the pin (which re-advertises right after a disconnect) doesn't cause a reconnect loop.
   - Compiles for the simulator and device SDKs. **Untested on a real iPhone.**
+
+## 2026-11-16: Battery, resolved
+- **cmd 9 is the live value; GATT `2A19` is not.** Reply `01 09 00 <status> <percent>`, the same layout as [HLA]'s `0109000064` = 100%.
+- Readings over the day: cmd 9 went 36% (status 0) → 53% → 54% (status 1). GATT `2A19` read **90% every time**, so it looks frozen.
+- **Status byte = charging flag.** It read 1 (53%, 54%) while the pin was on its charger (confirmed by the user) and 0 (36%) earlier, off the charger. Only one off-charger sample so far.
+- The apps read cmd 9 (and 2A19, for the log only) once per sync, right after the handshake. A failed read never fails the sync. The last value and its time are saved, so the popup / iOS screen shows it while the pin is out of range, with the time of the reading once it's more than 20 min old.

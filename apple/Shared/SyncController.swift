@@ -25,12 +25,17 @@ final class SyncController: ObservableObject {
     @Published private(set) var lastError: String?
     @Published private(set) var lines: [String] = []
     @Published private(set) var folder: URL
+    @Published private(set) var battery: PinLink.Battery?
+    @Published private(set) var batteryAt: Date?
     @Published var autoSync: Bool {
         didSet { defaults.set(autoSync, forKey: K.autoSync); autoSyncChanged() }
     }
 
     private let defaults = UserDefaults.standard
-    private enum K { static let autoSync = "autoSync", folder = "folder", peripheral = "peripheral", lastSync = "lastSync" }
+    private enum K {
+        static let autoSync = "autoSync", folder = "folder", peripheral = "peripheral", lastSync = "lastSync"
+        static let battery = "battery", batteryAt = "batteryAt"
+    }
     private var store: RecordingStore?
     private var link: PinLink?
     private var engine: SyncEngine?
@@ -43,12 +48,17 @@ final class SyncController: ObservableObject {
         autoSync = defaults.bool(forKey: K.autoSync)
         folder = defaults.string(forKey: K.folder).map { URL(fileURLWithPath: $0, isDirectory: true) } ?? Self.defaultFolder
         lastSync = defaults.object(forKey: K.lastSync) as? Date
+        battery = defaults.data(forKey: K.battery).flatMap { try? JSONDecoder().decode(PinLink.Battery.self, from: $0) }
+        batteryAt = defaults.object(forKey: K.batteryAt) as? Date
         let logs = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/NotePin")
         try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
         logURL = logs.appendingPathComponent("notepin.log")
         if !FileManager.default.fileExists(atPath: logURL.path) { FileManager.default.createFile(atPath: logURL.path, contents: nil) }
         logHandle = try? FileHandle(forWritingTo: logURL)
         _ = try? logHandle?.seekToEnd()
+        #if os(iOS)
+        adoptDroppedKeys(initial: true)
+        #endif
         keys = KeyStore.load()
         openStore()
         makeLink()
@@ -118,10 +128,12 @@ final class SyncController: ObservableObject {
         let throttle = PhaseThrottle()
         Task {
             do {
-                let saved = try await engine.run(scanTimeout: quiet ? 10 : 20) { phase in
+                let saved = try await engine.run(scanTimeout: quiet ? 10 : 20, battery: { b in
+                    DispatchQueue.main.async { MainActor.assumeIsolated { SyncController.shared.setBattery(b) } }
+                }, phase: { phase in
                     guard throttle.pass(phase) else { return }
                     DispatchQueue.main.async { MainActor.assumeIsolated { SyncController.shared.apply(phase) } }
-                }
+                })
                 let now = Date()
                 lastSync = now
                 defaults.set(now, forKey: K.lastSync)
@@ -147,6 +159,13 @@ final class SyncController: ObservableObject {
             UIApplication.shared.endBackgroundTask(bg)
             #endif
         }
+    }
+
+    private func setBattery(_ b: PinLink.Battery) {
+        battery = b
+        batteryAt = Date()
+        defaults.set(try? JSONEncoder().encode(b), forKey: K.battery)
+        defaults.set(batteryAt, forKey: K.batteryAt)
     }
 
     private func apply(_ phase: SyncEngine.Phase) {
@@ -200,6 +219,35 @@ final class SyncController: ObservableObject {
     }
 
     func reloadItems() { items = store?.items ?? [] }
+
+    #if os(iOS)
+    /// Key hand-off from the Mac: scripts/push_keys_to_iphone.sh copies notepin-keys.json into this app's
+    /// private Documents folder (devicectl, same Wi-Fi link Xcode uses). We move it into the Keychain and
+    /// delete the file, valid or not, so the private key never stays on disk.
+    @discardableResult
+    func adoptDroppedKeys(initial: Bool = false) -> Bool {
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("notepin-keys.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            let b = try KeyBundle.load(Data(contentsOf: url))
+            try KeyStore.save(b)
+            append("keys for pin \(b.maskedSerial) received from Mac, stored in Keychain, file deleted")
+            if !initial {
+                keys = b
+                makeLink()
+                autoSyncChanged()
+            }
+            status = "Keys received from Mac for pin \(b.maskedSerial)"
+            return true
+        } catch {
+            append("keys file from Mac rejected: \(error)")
+            lastError = "Keys file from Mac rejected: \(error)"
+            return false
+        }
+    }
+    #endif
 
     // MARK: automatic sync
 

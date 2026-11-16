@@ -37,6 +37,7 @@ public final class SyncEngine: @unchecked Sendable {
     /// Returns the items saved in this run. `phase` is called from background queues.
     @discardableResult
     public func run(scanTimeout: Double = 20, disconnectAfter: Bool = true,
+                    battery: @escaping (PinLink.Battery) -> Void = { _ in },
                     phase: @escaping (Phase) -> Void = { _ in }) async throws -> [RecordingStore.Item] {
         let acquired = lock.withLock { () -> Bool in
             if running { return false }
@@ -55,6 +56,8 @@ public final class SyncEngine: @unchecked Sendable {
                 try await link.unlock()
                 _ = try await link.handshake()
             }
+            // Battery is informational: a missing reply never fails the sync.
+            if let b = try? await link.battery() { battery(b) }
             phase(.listing)
             let all = try await link.listRecordings()
             let new = all.filter { !store.has($0.session) }.sorted { $0.session < $1.session }

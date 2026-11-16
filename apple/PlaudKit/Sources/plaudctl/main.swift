@@ -58,6 +58,9 @@ case "list", "sync":
     do {
         if cmd == "list" {
             try await link.open()
+            if let b = try? await link.battery() {
+                print("battery: \(b.percent)% (pin cmd 9)  ·  GATT 2A19 says \(b.gattPercent.map { "\($0)%" } ?? "n/a")")
+            }
             let recs = try await link.listRecordings()
             print("\(recs.count) recording(s):")
             for r in recs { print("  \(r.session)  \(r.started)  \(r.size) B  ~\(Int(r.approxSeconds)) s") }
@@ -67,10 +70,10 @@ case "list", "sync":
             let store = try RecordingStore(folder: URL(fileURLWithPath: out))
             let engine = SyncEngine(link: link, store: store)
             var last = ""
-            let saved = try await engine.run { p in
+            let saved = try await engine.run(phase: { p in
                 let s = "\(p)"
                 if s != last, !s.hasPrefix("Downloading") || s.hasSuffix("0%") { print("   [\(s)]"); last = s }
-            }
+            })
             for i in saved {
                 print("saved \(i.session): \(i.entry.ogg ?? "-") \(i.entry.caf ?? "-") \(i.entry.seconds.map { String(format: "%.1f s", $0) } ?? "") \(i.entry.decodeError ?? "")")
             }

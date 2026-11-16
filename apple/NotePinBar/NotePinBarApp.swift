@@ -36,8 +36,12 @@ struct MenuPanel: View {
                 Image(systemName: "waveform.circle.fill").font(.largeTitle).foregroundStyle(.tint)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("NotePin").font(.headline)
-                    Text(sync.keys.map { "Pin \($0.maskedSerial)" } ?? "No keys imported")
-                        .font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text(sync.keys.map { "Pin \($0.maskedSerial)" } ?? "No keys imported")
+                            .foregroundStyle(.secondary)
+                        if let b = sync.battery, sync.keys != nil { BatteryBadge(battery: b, at: sync.batteryAt) }
+                    }
+                    .font(.caption)
                 }
                 Spacer()
                 Button {

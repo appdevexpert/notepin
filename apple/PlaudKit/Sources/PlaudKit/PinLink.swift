@@ -68,6 +68,8 @@ public final class PinLink: NSObject, @unchecked Sendable {
     private var central: CBCentralManager!
     private var peripheral: CBPeripheral?
     private var writeChar: CBCharacteristic?
+    private var batteryChar: CBCharacteristic?
+    private var gattBatteryWaiter: Once<Int?>?
     private var cipher: SessionCipher?
     private let inbox = PacketInbox()
     private let t0 = Date()
@@ -163,7 +165,7 @@ public final class PinLink: NSObject, @unchecked Sendable {
             guard let p = self.peripheral else { o.resume(.failure(PlaudError.bluetooth("no peripheral"))); return }
             self.readyWaiter = o
             p.delegate = self
-            p.discoverServices([CBUUID(string: PlaudProtocol.service)])
+            p.discoverServices([CBUUID(string: "180F"), CBUUID(string: PlaudProtocol.service)])
         }
         say("connected, notify on 2BB0, max write \(q.sync { peripheral?.maximumWriteValueLength(for: .withResponse) ?? 0 }) B")
     }
@@ -372,6 +374,36 @@ public final class PinLink: NSObject, @unchecked Sendable {
         }
     }
 
+    // MARK: battery
+
+    public struct Battery: Codable, Equatable, Sendable {
+        /// From the pin's own command 9 (`01 09 00 <status> <percent>`).
+        public let percent: Int
+        public let status: Int
+        /// Standard GATT Battery Level (0x2A19), kept for comparison: on the NotePin it disagreed with cmd 9.
+        public let gattPercent: Int?
+    }
+
+    /// Read-only: cmd 9 over the encrypted link, plus a GATT read of 0x2A19.
+    public func battery() async throws -> Battery {
+        try await send(PlaudProtocol.command(.battery), "[battery]")
+        let r = try await recvCmd([PlaudProtocol.Cmd.battery.rawValue], 5, "battery reply")
+        guard r.count >= 5 else { throw PlaudError.stop("short battery reply: \(r.hex)") }
+        let g = await readGattBattery()
+        let b = Battery(percent: Int(r.byte(4)), status: Int(r.byte(3)), gattPercent: g)
+        say("battery: \(b.percent)% (cmd 9, status \(b.status)); GATT 2A19: \(g.map { "\($0)%" } ?? "n/a")")
+        return b
+    }
+
+    func readGattBattery() async -> Int? {
+        let v = try? await wait("GATT battery read", timeout: 3) { (o: Once<Int?>) in
+            guard let p = self.peripheral, let c = self.batteryChar else { o.resume(.success(nil)); return }
+            self.gattBatteryWaiter = o
+            p.readValue(for: c)
+        }
+        return v ?? nil
+    }
+
     // MARK: delegate plumbing
 
     private func failAll(_ e: Error) {
@@ -415,12 +447,16 @@ extension PinLink: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     public func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
-        cipher = nil; writeChar = nil
+        cipher = nil; writeChar = nil; batteryChar = nil
+        gattBatteryWaiter?.resume(.success(nil)); gattBatteryWaiter = nil
         disconnectWaiter?.resume(.success(())); disconnectWaiter = nil
         failAll(PlaudError.bluetooth("pin disconnected\(error.map { ": \($0.localizedDescription)" } ?? "")"))
     }
 
     public func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        if let b = p.services?.first(where: { $0.uuid == CBUUID(string: "180F") }) {
+            p.discoverCharacteristics([CBUUID(string: "2A19")], for: b)
+        }
         guard let s = p.services?.first(where: { $0.uuid == CBUUID(string: PlaudProtocol.service) }) else {
             readyWaiter?.resume(.failure(PlaudError.bluetooth("service 1910 not found"))); readyWaiter = nil; return
         }
@@ -429,6 +465,10 @@ extension PinLink: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     public func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
         let chars = s.characteristics ?? []
+        if s.uuid == CBUUID(string: "180F") {
+            batteryChar = chars.first { $0.uuid == CBUUID(string: "2A19") }
+            return
+        }
         guard let n = chars.first(where: { $0.uuid == CBUUID(string: PlaudProtocol.notifyChar) }),
               let w = chars.first(where: { $0.uuid == CBUUID(string: PlaudProtocol.writeChar) }) else {
             readyWaiter?.resume(.failure(PlaudError.bluetooth("2BB0/2BB1 not found"))); readyWaiter = nil; return
@@ -450,6 +490,10 @@ extension PinLink: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     public func peripheral(_ p: CBPeripheral, didUpdateValueFor ch: CBCharacteristic, error: Error?) {
+        if ch.uuid == CBUUID(string: "2A19") {
+            gattBatteryWaiter?.resume(.success(ch.value?.first.map(Int.init))); gattBatteryWaiter = nil
+            return
+        }
         guard let raw = ch.value, !raw.isEmpty else { return }
         guard cipher != nil else {
             say("<- RAW \(raw.count)B  \(raw.short())")

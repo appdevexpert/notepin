@@ -20,7 +20,7 @@ struct NotePinSyncApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { sync.enteredBackground() }
-            if phase == .active { sync.reloadItems() }
+            if phase == .active { sync.adoptDroppedKeys(); sync.reloadItems() }
         }
     }
 }
@@ -78,7 +78,7 @@ struct ContentView: View {
         VStack(spacing: 18) {
             Image(systemName: "waveform.circle.fill").font(.system(size: 64)).foregroundStyle(.tint)
             Text("Import your pin's keys").font(.title2.bold())
-            Text("On your Mac, run scripts/export_keys.py, AirDrop notepin-keys.json to this iPhone and save it to Files. Import it here, then delete the copy in Files: the keys are kept in this iPhone's Keychain.")
+            Text("Easiest: on your Mac run scripts/push_keys_to_iphone.sh. The keys arrive over Wi-Fi and go straight into this iPhone's Keychain. Or import a notepin-keys.json from Files.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Button("Import notepin-keys.json") { importing = true }
@@ -91,7 +91,11 @@ struct ContentView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("Pin \(keys.maskedSerial)", systemImage: "waveform.circle.fill").font(.headline)
+                    HStack {
+                        Label("Pin \(keys.maskedSerial)", systemImage: "waveform.circle.fill").font(.headline)
+                        Spacer()
+                        if let b = sync.battery { BatteryBadge(battery: b, at: sync.batteryAt).font(.subheadline) }
+                    }
                     Text(sync.status).font(.subheadline).foregroundStyle(.secondary)
                     if let p = sync.progress { ProgressView(value: p) }
                     if let e = sync.lastError {
