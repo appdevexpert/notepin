@@ -151,3 +151,50 @@ Sent across all of gate 4: FE10 ×3, cmd 1, 26, 28. No sync-stop, no delete. **A
 - **First result (Mac, `base`):** the 22 s test recording transcribed in 1.6 s. Language auto-detected as `en`. The small model garbles words ("DirectX", "gate 3's still deleted").
 - **Best accuracy (`large-v3-v20240930_626MB`) on the same file:** 2.9 s, word-perfect ("direct access", "Gate 1 and 2 have passed, gate 3 still needed"). The one-time install took 851 s on the M1 Pro, mostly Core ML compiling, and uses 637 MB on disk. This is the right default.
 - **Terminal tool:** `apple/PlaudKit/.build/debug/scribe models | install | delete | file | run`. It shares the model folder with the Mac app.
+
+## 2026-11-16: Battery, off charger
+- A reading from the phone at 23:57: cmd 9 gave **97%, status 0**, off the charger. That is a second off-charger sample, and it supports status = charging flag.
+
+## 2026-11-17: Summaries and fact extraction, first measurements
+- **Setup:** a synthetic hour-long transcript (13.5k tokens: 7 scenes with 14 planted facts, buried in small talk) and the harness in `scripts/llm_eval/`. Tested on the Mac (M1 Pro, macOS 27.0.1). The iPhone runs iOS 27.2, so the same Apple models apply there.
+- **Apple on-device model (FoundationModels `SystemLanguageModel`):** context is **4,096 tokens**, about 3,000 words or roughly 20 minutes of speech.
+  - One-shot over the hour fails with `exceeds the maximum allowed context size of 4096`.
+  - Map-reduce (6 chunks of up to 2.6k tokens) took 151 s to extract and 166 s in total.
+  - Per-chunk notes matched **12/14** facts but detached some details. The train was booked for "December 29", but the 29th was this month. Owners were guessed: "Priya: look at the crash", when the speaker said they would look at it.
+  - The merge step was worse: **9/14**, with owners invented ("Vikram: cancel gym membership", "Neha: buy a birthday gift") and the summary line "No summary provided."
+  - **Verdict:** fine for short, per-recording items (title, a few bullets) with a human glance. Not reliable for whole-day synthesis or "who owes what".
+- **Apple Private Cloud Compute (`PrivateCloudComputeLanguageModel`, new in iOS/macOS 27):** reports available, **32,768-token context**, a usage quota (currently below limit), and no per-call price.
+  - From an unsigned command-line binary the call fails with `ModelManagerError 1046`. It likely needs a signed app or an entitlement. Not yet measured.
+- **Cloud (Claude API):** not run. There is no API key on this Mac.
+
+## 2026-11-17: Titles (on-device) and Claude features
+
+- **Titles:** Apple's on-device model (FoundationModels, macOS/iOS 26) writes a title and one-line excerpt for each transcript. It ran on the 2 real Mac recordings in 1.5 s and 6.0 s, fully offline. Long transcripts are chunked to fit the 4096-token context. Results go in `plaud_<s>.insights.json` next to the audio. Existing recordings are backfilled at launch.
+- **Claude, optional and off by default:** Summary, Action Items, Clean Transcript, Ask, and Daily Digest. There are two ways to connect:
+  - Claude Code on the Mac (the user's Claude plan). This is the Mac app only.
+  - The user's own Anthropic API key, stored in the Keychain. This works on Mac and iPhone.
+  - Only transcript text is sent, never audio.
+- **Claude Code isolation:** `claude -p` runs in an empty temp dir with `--tools "" --setting-sources "" --settings {"disableAllHooks":true} --strict-mcp-config --disable-slash-commands --no-session-persistence`, plus our own system prompt.
+  - `--bare` can't be used. It skips the OAuth login, so it wouldn't use the plan.
+  - Without `disableAllHooks`, built-in plugin SessionStart hooks still ran.
+- **Real test:** a Sonnet 5.5 summary of the 18 s gate-3 test recording through Claude Code. Took 4.0 s, in 1137 / out 217 tokens. Accurate, and it flagged "open Mac" as a likely recognition error.
+- **API-key path:** written (streaming, server-side fallbacks on Opus/Sonnet) but not yet tested with a real key.
+- **Policy:** using the subscription through Claude Code is fine for personal use. Anthropic doesn't allow third-party products to offer claude.ai login or plan limits to other users without approval, so a distributed build should ship API-key only, or get approval first.
+
+## 2026-11-17: "Timed out: recording list" means the pin is recording
+
+- **Symptom:** while the NotePin records, unlock, handshake and battery (cmd 9) still answer normally. The list request (cmd 26) gets no reply at all, so every sync timed out from 11:02 to 11:32 and again from 11:45.
+- **Record stop notification:** the pin sent this unasked, while connected: `01 17 00 66 e6 fb 6a 01 01 40 56 75 00`.
+  - It is cmd 23, record stop: `<session u32> <reason u8> <01> <size u32>`.
+  - It matches plaudio's Note Pro layout. Session 1794893414 (11:00:14), 7,689,792 B.
+  - The first list sent right after the stop still went unanswered. One sent about a minute later worked.
+- **Cmd 3 (get state) on the NotePin, read-only, while recording:** `01 03 00 03 10 00 00 01 04 00 01 8c ef fb 6a 01 00 01`.
+  - State 0x1003 means recording. The session (1794895756, a recording started 11:39:16) is at offset 11.
+  - Same layout as plaudio's Note Pro, plus 3 trailing bytes.
+- **Fix:**
+  - Sync now asks for state before listing.
+  - If the pin is recording, the iPhone (and a manual or app-open sync on the Mac) stays connected for up to 4 h. It lists 2 s after the cmd 23 stop, retrying once. The Mac's 15-minute timer just notes "recording" and lets go, so it doesn't hide the pin from the iPhone.
+  - Record notifications (cmds 20–23) are tracked separately from request replies.
+  - iOS background tasks now end themselves when iOS expires them.
+- **Hint changed:** removed the "wake it (button)" advice. The pin advertises without it, and a press can start a recording.
+- **Verified:** the Mac's launch sync detected recording via cmd 3 in about 2 s and disconnected without sending a list. The wait-then-sync path on the iPhone still needs a real stop to confirm.

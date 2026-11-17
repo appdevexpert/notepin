@@ -7,8 +7,10 @@ let package = Package(
     products: [
         .library(name: "PlaudKit", targets: ["PlaudKit"]),
         .library(name: "PlaudTranscribe", targets: ["PlaudTranscribe"]),
+        .library(name: "PlaudInsights", targets: ["PlaudInsights"]),
         .executable(name: "plaudctl", targets: ["plaudctl"]),
         .executable(name: "scribe", targets: ["scribe"]),
+        .executable(name: "insight", targets: ["insight"]),
     ],
     dependencies: [
         // On-device Whisper (Core ML). Models are NOT bundled: they are downloaded on request.
@@ -31,6 +33,9 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "scribe", dependencies: ["PlaudKit", "PlaudTranscribe"]),
+        // Titles (Apple's on-device model) and Claude text features (API key or the user's own Claude Code).
+        .target(name: "PlaudInsights", dependencies: ["PlaudKit"]),
+        .executableTarget(name: "insight", dependencies: ["PlaudKit", "PlaudInsights"]),
         .testTarget(name: "PlaudKitTests", dependencies: ["PlaudKit"]),
     ]
 )

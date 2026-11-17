@@ -25,6 +25,8 @@ targets:
         product: PlaudKit
       - package: PlaudKit
         product: PlaudTranscribe
+      - package: PlaudKit
+        product: PlaudInsights
     info:
       path: NotePinBar/Info.plist
       properties:
@@ -47,6 +49,8 @@ targets:
         product: PlaudKit
       - package: PlaudKit
         product: PlaudTranscribe
+      - package: PlaudKit
+        product: PlaudInsights
     info:
       path: NotePinSync/Info.plist
       properties:

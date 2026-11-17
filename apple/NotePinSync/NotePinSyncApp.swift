@@ -1,4 +1,5 @@
 import AVFoundation
+import PlaudInsights
 import PlaudKit
 import SwiftUI
 
@@ -6,6 +7,7 @@ import SwiftUI
 struct NotePinSyncApp: App {
     @StateObject private var sync: SyncController
     @StateObject private var tx = TranscriptionController.shared
+    @StateObject private var ai = InsightsController.shared
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -17,7 +19,7 @@ struct NotePinSyncApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView().environmentObject(sync).environmentObject(tx)
+            ContentView().environmentObject(sync).environmentObject(tx).environmentObject(ai)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { sync.enteredBackground() }
@@ -25,6 +27,7 @@ struct NotePinSyncApp: App {
                 sync.adoptDroppedKeys(); sync.reloadItems()
                 sync.syncNow(.appOpened)   // skipped if the last sync was under a minute ago
                 tx.resume()
+                ai.backfillTitles()
             }
         }
     }
@@ -37,6 +40,7 @@ struct ContentView: View {
     @State private var importing = false
     @State private var showLog = false
     @State private var showTranscription = false
+    @State private var showAI = false
     @State private var note: String?
 
     var body: some View {
@@ -50,6 +54,7 @@ struct ContentView: View {
                     Menu {
                         Button(sync.keys == nil ? "Import Keys…" : "Replace Keys…") { importing = true }
                         Button("Transcription…") { showTranscription = true }
+                        Button("Titles & Claude…") { showAI = true }
                         Button("Show Log") { showLog = true }
                         if sync.keys != nil {
                             Button("Remove Keys from This iPhone", role: .destructive) { sync.forgetKeys() }
@@ -73,8 +78,24 @@ struct ContentView: View {
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showTranscription = false } } }
                 }
             }
+            .sheet(isPresented: $showAI) {
+                NavigationStack {
+                    AISettingsView()
+                        .navigationTitle("Titles & Claude")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showAI = false } } }
+                }
+            }
             .navigationDestination(for: UInt32.self) { session in
                 RecordingDetailView(session: session, player: player, showTranscription: $showTranscription)
+            }
+            .navigationDestination(for: InsightRoute.self) { r in
+                InsightRouteView(route: r) { showAI = true }
+            }
+            .navigationDestination(for: DayRoute.self) { d in
+                ScrollView { DigestPane(day: d.day) { showAI = true }.padding() }
+                    .navigationTitle("Digest · \(Days.title(d.day))")
+                    .navigationBarTitleDisplayMode(.inline)
             }
             .sheet(isPresented: $showLog) {
                 NavigationStack {
@@ -132,7 +153,7 @@ struct ContentView: View {
                 .padding(.vertical, 4)
                 Toggle("Sync in background", isOn: $sync.autoSync)
             } footer: {
-                Text("Wake the pin with its button and close the Plaud app before syncing: the pin stays hidden while the Plaud app is connected. Background sync is best effort. After the first manual sync, iOS reconnects when the pin is in range, at most every 20 minutes.")
+                Text("Force-quit the Plaud app before syncing: the pin stays hidden while the Plaud app is connected. While the pin is recording it can't send its list, so NotePin waits and syncs as soon as you stop the recording. Background sync is best effort. After the first manual sync, iOS reconnects when the pin is in range, at most every 20 minutes.")
             }
 
             if tx.activeModel == nil && !tx.anyInstalling {
@@ -165,28 +186,78 @@ struct ContentView: View {
                 }
             }
 
-            Section("Recordings") {
-                if sync.items.isEmpty {
-                    Text("Nothing synced yet").foregroundStyle(.secondary)
-                }
-                ForEach(sync.items) { item in
-                    NavigationLink(value: item.session) {
-                        RecordingListRow(item: item, player: player)
+            if sync.items.isEmpty {
+                Section("Recordings") { Text("Nothing synced yet").foregroundStyle(.secondary) }
+            }
+            ForEach(days, id: \.self) { day in
+                let dayItems = sync.items.filter { $0.dayKey == day }
+                Section {
+                    ForEach(dayItems) { item in
+                        NavigationLink(value: item.session) {
+                            RecordingListRow(item: item, player: player)
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text(Days.title(day))
+                        Spacer()
+                        if dayItems.contains(where: { $0.hasTranscript }) {
+                            NavigationLink(value: DayRoute(day: day)) {
+                                Label("Digest", systemImage: "sun.max").font(.caption.weight(.semibold)).textCase(nil)
+                            }
+                        }
                     }
                 }
             }
         }
         .refreshable { sync.syncNow() }
     }
+
+    /// Day keys, newest first.
+    private var days: [String] {
+        var seen = Set<String>()
+        return sync.items.map(\.dayKey).filter { seen.insert($0).inserted }
+    }
+}
+
+struct InsightRoute: Hashable { let session: UInt32; let kind: String }
+struct DayRoute: Hashable { let day: String }
+
+/// A pushed screen for one Claude result (or the Ask screen).
+struct InsightRouteView: View {
+    @EnvironmentObject var sync: SyncController
+    let route: InsightRoute
+    let onSetUp: () -> Void
+
+    var body: some View {
+        if let item = sync.items.first(where: { $0.session == route.session }) {
+            ScrollView {
+                Group {
+                    if let k = InsightKind(rawValue: route.kind) {
+                        ClaudePane(item: item, kind: k, autoStart: true, onSetUp: onSetUp)
+                    } else {
+                        AskPane(item: item, onSetUp: onSetUp)
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle(InsightKind(rawValue: route.kind)?.title ?? "Ask Claude")
+            .navigationBarTitleDisplayMode(.inline)
+        } else {
+            Text("Recording not found").foregroundStyle(.secondary)
+        }
+    }
 }
 
 struct RecordingListRow: View {
     @EnvironmentObject var tx: TranscriptionController
+    @EnvironmentObject var ai: InsightsController
     let item: RecordingStore.Item
     @ObservedObject var player: Player
 
     var body: some View {
         let _ = tx.revision
+        let ins = ai.insights(item)
         HStack(spacing: 12) {
             Button {
                 player.toggle(item)
@@ -197,7 +268,7 @@ struct RecordingListRow: View {
             .disabled(item.playableURL == nil)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(item.started.formatted(date: .abbreviated, time: .shortened))
+                    Text(ins.title ?? item.started.formatted(date: .omitted, time: .shortened)).lineLimit(1)
                     Spacer()
                     Text(SyncController.duration(item)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                 }
@@ -206,6 +277,10 @@ struct RecordingListRow: View {
                         Text("Transcribing… \(Int((tx.currentProgress ?? 0) * 100))%")
                     } else if tx.isQueued(item) {
                         Text("Waiting to transcribe")
+                    } else if ins.title != nil {
+                        Text("\(item.started.formatted(date: .omitted, time: .shortened)) · \(ins.excerpt ?? "")").lineLimit(2)
+                    } else if ai.titling == item.session {
+                        Text("Writing a title…")
                     } else if let t = item.transcript {
                         Text(t.isEmpty ? "No speech detected" : t.text).lineLimit(2)
                     }
@@ -219,6 +294,7 @@ struct RecordingListRow: View {
 struct RecordingDetailView: View {
     @EnvironmentObject var sync: SyncController
     @EnvironmentObject var tx: TranscriptionController
+    @EnvironmentObject var ai: InsightsController
     let session: UInt32
     @ObservedObject var player: Player
     @Binding var showTranscription: Bool
@@ -238,11 +314,34 @@ struct RecordingDetailView: View {
                         .buttonStyle(.borderless)
                         .disabled(item.playableURL == nil)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.started.formatted(date: .complete, time: .shortened)).font(.headline)
+                            if let title = ai.insights(item).title { Text(title).font(.headline) }
+                            Text(item.started.formatted(date: .complete, time: .shortened))
+                                .font(ai.insights(item).title == nil ? .headline : .subheadline)
                             Text(SyncController.duration(item)).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
+                    if let ex = ai.insights(item).excerpt {
+                        Text(ex).font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+
+                if item.hasTranscript {
+                    Section {
+                        ForEach(InsightKind.allCases) { k in
+                            NavigationLink(value: InsightRoute(session: item.session, kind: k.rawValue)) {
+                                ClaudeRow(item: item, kind: k)
+                            }
+                        }
+                        NavigationLink(value: InsightRoute(session: item.session, kind: "ask")) {
+                            let n = ai.insights(item).asks.count
+                            LabeledContent { if n > 0 { Text("\(n)") } } label: { Label("Ask Claude", systemImage: "bubble.left.and.text.bubble.right") }
+                        }
+                    } header: {
+                        Text("Claude")
+                    } footer: {
+                        Text(ai.claudeReady ? ai.claudeSummary : "Connect Claude in Titles & Claude to use these.")
+                    }
                 }
 
                 Section {
@@ -272,6 +371,8 @@ struct RecordingDetailView: View {
                     Menu {
                         if item.hasTranscript {
                             ShareLink(item: item.transcriptTextURL) { Label("Share Transcript", systemImage: "doc.text") }
+                            Button { ai.retitle(item) } label: { Label("Redo Title", systemImage: "textformat") }
+                                .disabled(ai.onDevice != .available)
                             Button { tx.retranscribe(item) } label: { Label("Re-transcribe", systemImage: "arrow.clockwise") }
                                 .disabled(tx.activeModel == nil || tx.busy)
                         }
@@ -283,6 +384,25 @@ struct RecordingDetailView: View {
             }
         } else {
             Text("Recording not found").foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// One Claude row in the detail screen: verb when empty, live state while running, title + preview when done.
+struct ClaudeRow: View {
+    @EnvironmentObject var ai: InsightsController
+    let item: RecordingStore.Item
+    let kind: InsightKind
+
+    var body: some View {
+        let job = InsightsController.Job.rec(item.session, kind.rawValue)
+        let res = ai.insights(item).result(kind)
+        HStack {
+            Label(res == nil ? kind.verb : kind.title, systemImage: kind.symbol)
+            Spacer()
+            if ai.isRunning(job) { ProgressView().controlSize(.small) }
+            else if ai.errors[job] != nil { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange) }
+            else if res != nil { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.caption) }
         }
     }
 }

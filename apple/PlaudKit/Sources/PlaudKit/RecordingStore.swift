@@ -28,6 +28,7 @@ public final class RecordingStore: @unchecked Sendable {
         public let entry: Entry
         public let folder: URL
         public var id: UInt32 { session }
+        public init(session: UInt32, entry: Entry, folder: URL) { self.session = session; self.entry = entry; self.folder = folder }
         public var started: Date { Date(timeIntervalSince1970: TimeInterval(session)) }
         public var oggURL: URL? { entry.ogg.map { folder.appendingPathComponent($0) } }
         public var cafURL: URL? { entry.caf.map { folder.appendingPathComponent($0) } }

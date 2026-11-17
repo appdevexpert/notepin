@@ -19,3 +19,10 @@ recordings/
 apple/NotePin.xcodeproj/
 apple/build/
 xcuserdata/
+
+# llm eval outputs
+scripts/llm_eval/day.txt
+scripts/llm_eval/facts.json
+scripts/llm_eval/out_*.txt
+scripts/llm_eval/run
+scripts/llm_eval/probe

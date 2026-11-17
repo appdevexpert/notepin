@@ -13,6 +13,8 @@ final class SyncController: ObservableObject {
     /// Minimum gap between automatic syncs. Stops a reconnect loop: the pin re-advertises right after we disconnect.
     static let cooldown: TimeInterval = 20 * 60
     static let macInterval: TimeInterval = 15 * 60
+    /// How long a sync stays connected waiting for a recording on the pin to stop.
+    static let recordingWait: TimeInterval = 4 * 60 * 60
 
     enum Trigger { case manual, timer, pinConnected, appOpened }
 
@@ -124,12 +126,20 @@ final class SyncController: ObservableObject {
         if !quiet { Notifier.requestPermission() }   // asks once, on the first manual sync
         append("── sync (\(trigger)) ──")
         #if os(iOS)
-        let bg = UIApplication.shared.beginBackgroundTask(withName: "NotePin sync")
+        // Ends itself if iOS runs out of background time (a recording wait can last hours); iOS kills
+        // apps that overrun. Bluetooth notifications still wake the app for the record-stop event.
+        let bg = BackgroundTask("NotePin sync")
+        #endif
+        // On the Mac the 15-minute timer just checks back; holding the pin would hide it from the iPhone.
+        #if os(macOS)
+        let wait = trigger == .timer ? 0 : Self.recordingWait
+        #else
+        let wait = Self.recordingWait
         #endif
         let throttle = PhaseThrottle()
         Task {
             do {
-                let saved = try await engine.run(scanTimeout: quiet ? 10 : 20, battery: { b in
+                let saved = try await engine.run(scanTimeout: quiet ? 10 : 20, waitWhileRecording: wait, battery: { b in
                     DispatchQueue.main.async { MainActor.assumeIsolated { SyncController.shared.setBattery(b) } }
                 }, phase: { phase in
                     guard throttle.pass(phase) else { return }
@@ -152,6 +162,9 @@ final class SyncController: ObservableObject {
                 if let bad = saved.first(where: { $0.entry.decodeError != nil }) {
                     lastError = "Saved raw, but decoding \(bad.session) failed: \(bad.entry.decodeError!)"
                 }
+            } catch PlaudError.recording(let why) {
+                // Not a failure: the pin can't list while recording.
+                status = why.contains("still") || wait == 0 ? "NotePin is recording · checked \(Self.time(Date()))" : why
             } catch {
                 if quiet, case PlaudError.timeout(let what) = error, what.hasPrefix("NotePin not found") {
                     status = "Pin not nearby · checked \(Self.time(Date()))"
@@ -164,7 +177,7 @@ final class SyncController: ObservableObject {
             progress = nil
             #if os(iOS)
             scheduleRearm()
-            UIApplication.shared.endBackgroundTask(bg)
+            bg.end()
             #endif
         }
     }
@@ -341,3 +354,21 @@ final class PhaseThrottle: @unchecked Sendable {
         return lock.withLock { if key == last { return false }; last = key; return true }
     }
 }
+
+#if os(iOS)
+/// A UIKit background task that is always ended exactly once, including when iOS expires it.
+@MainActor
+final class BackgroundTask {
+    private var id: UIBackgroundTaskIdentifier = .invalid
+    init(_ name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) {
+            MainActor.assumeIsolated { self.end() }
+        }
+    }
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+#endif

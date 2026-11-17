@@ -51,6 +51,16 @@ case "decode":
         }
     } catch { fail("\(error)") }
 
+case "state":
+    // Read-only: unlock, then ask the pin whether it is recording (cmd 3).
+    let link = PinLink(keys: loadKeys())
+    do {
+        try await link.open()
+        let st = try await link.state()
+        print("\(st)\nraw \(st.raw.map { String(format: "%02x", $0) }.joined(separator: " "))")
+        await link.disconnect()
+    } catch { fail("FAILED: \(error)") }
+
 case "list", "sync":
     let keys = loadKeys()
     let link = PinLink(keys: keys)
@@ -85,6 +95,7 @@ case "list", "sync":
 default:
     print("""
     plaudctl list   --keys k.json
+    plaudctl state  --keys k.json      (is the pin recording?)
     plaudctl sync   --keys k.json --out <folder> [--verbose]
     plaudctl decode --keys k.json in.bin out.ogg
     plaudctl import-keys k.json

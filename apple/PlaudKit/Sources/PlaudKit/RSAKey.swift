@@ -7,6 +7,8 @@ public enum PlaudError: Error, CustomStringConvertible {
     case bluetooth(String)
     case keys(String)
     case decode(String)
+    /// The pin is recording, so it won't list or send files until the recording stops. Not an error to the user.
+    case recording(String)
 
     public var description: String {
         switch self {
@@ -15,6 +17,7 @@ public enum PlaudError: Error, CustomStringConvertible {
         case .bluetooth(let s): return "Bluetooth: \(s)"
         case .keys(let s): return "keys: \(s)"
         case .decode(let s): return "decode: \(s)"
+        case .recording(let s): return s
         }
     }
 }

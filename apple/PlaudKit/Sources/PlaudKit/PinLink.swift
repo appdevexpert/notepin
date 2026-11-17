@@ -80,6 +80,10 @@ public final class PinLink: NSObject, @unchecked Sendable {
     private var readyWaiter: Once<Void>?
     private var writeWaiter: Once<Void>?
     private var disconnectWaiter: Once<Void>?
+    /// From the pin's own record start/stop notifications (cmd 20–23) and the state query.
+    private var recordingSession: UInt32?
+    private var stopCount = 0
+    private var stopWaiter: Once<Void>?
 
     public init(keys: KeyBundle, restoreIdentifier: String? = nil, log: @escaping Log = { print($0) }) {
         self.keys = keys
@@ -141,7 +145,7 @@ public final class PinLink: NSObject, @unchecked Sendable {
         try await waitPoweredOn()
         if isConnected, isReady { return }
         say("scanning for NotePin \(keys.maskedSerial) …")
-        let p = try await wait("NotePin not found. Wake it (button) and close the Plaud app.", timeout: scanTimeout) { (o: Once<CBPeripheral>) in
+        let p = try await wait("NotePin not found. Keep it nearby and force-quit the Plaud app (the pin hides while that app is connected).", timeout: scanTimeout) { (o: Once<CBPeripheral>) in
             self.scanWaiter = o
             self.central.scanForPeripherals(withServices: nil, options: nil)
         }
@@ -374,6 +378,64 @@ public final class PinLink: NSObject, @unchecked Sendable {
         }
     }
 
+    // MARK: recording state
+
+    /// The pin's reply to cmd 3. Layout from plaudio (Note Pro):
+    /// `01 03 00 <state u32> <00> <key u8> <00 00> <session u32>`, state 0x1003 = recording.
+    public struct PinState: Sendable, CustomStringConvertible {
+        public let raw: Data
+        public var rawState: UInt32 { raw.count >= 7 ? raw.u32(3) : 0 }
+        public var keyState: Int { raw.count > 8 ? Int(raw.byte(8)) : -1 }
+        public var session: UInt32? { raw.count >= 15 ? raw.u32(11) : nil }
+        public var recording: Bool { rawState == 0x1003 }
+        public var description: String {
+            String(format: "state 0x%04X key %d", rawState, keyState) + (recording ? " (recording, session \(session.map(String.init) ?? "?"))" : "")
+        }
+    }
+
+    /// Read-only device state (cmd 3). Nothing is changed on the pin.
+    public func state() async throws -> PinState {
+        try await send(PlaudProtocol.command(.state), "[state]")
+        let r = try await recvCmd([PlaudProtocol.Cmd.state.rawValue], 4, "state reply")
+        let st = PinState(raw: r)
+        if st.recording { q.sync { recordingSession = st.session ?? recordingSession ?? 0 } }
+        say("state: \(st)")
+        return st
+    }
+
+    /// When the current recording started, if the pin has told us it is recording.
+    public var recordingSince: Date? {
+        q.sync { recordingSession.flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil } }
+    }
+    /// Count of record-stop notifications seen on this link. Compare before/after to catch a stop in between.
+    public var recordingStops: Int { q.sync { stopCount } }
+
+    /// Stay connected until the pin reports that a recording stopped (after `count` earlier stops).
+    public func waitForRecordingStop(after count: Int, timeout: Double) async throws {
+        try await wait("recording to stop", timeout: timeout) { (o: Once<Void>) in
+            if self.stopCount > count { o.resume(.success(())); return }
+            self.stopWaiter = o
+        }
+    }
+
+    /// Runs on `q`. 20 start, 21 pause, 22 resume, 23 stop: `01 17 00 <session> <reason> <01> <size u32>`.
+    private func recordEvent(_ c: UInt16, _ f: Data) {
+        let sid = f.count >= 7 ? f.u32(3) : 0
+        switch c {
+        case 20, 22:
+            recordingSession = sid
+            say("pin: recording \(c == 20 ? "started" : "resumed") (session \(sid))")
+        case 21:
+            say("pin: recording paused (session \(sid))")
+        default:
+            recordingSession = nil
+            stopCount += 1
+            let size = f.count >= 13 && f.byte(8) == 1 ? "\(f.u32(9)) B" : "size ?"
+            say("pin: recording stopped (session \(sid), \(size), reason \(f.count > 7 ? f.byte(7) : 0))")
+            stopWaiter?.resume(.success(())); stopWaiter = nil
+        }
+    }
+
     // MARK: battery
 
     public struct Battery: Codable, Equatable, Sendable {
@@ -407,8 +469,8 @@ public final class PinLink: NSObject, @unchecked Sendable {
     // MARK: delegate plumbing
 
     private func failAll(_ e: Error) {
-        for o in [connectWaiter, readyWaiter, writeWaiter] { o?.resume(.failure(e)) }
-        connectWaiter = nil; readyWaiter = nil; writeWaiter = nil
+        for o in [connectWaiter, readyWaiter, writeWaiter, stopWaiter] { o?.resume(.failure(e)) }
+        connectWaiter = nil; readyWaiter = nil; writeWaiter = nil; stopWaiter = nil
         inbox.fail(e)
     }
 }
@@ -447,7 +509,7 @@ extension PinLink: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     public func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
-        cipher = nil; writeChar = nil; batteryChar = nil
+        cipher = nil; writeChar = nil; batteryChar = nil; recordingSession = nil
         gattBatteryWaiter?.resume(.success(nil)); gattBatteryWaiter = nil
         disconnectWaiter?.resume(.success(())); disconnectWaiter = nil
         failAll(PlaudError.bluetooth("pin disconnected\(error.map { ": \($0.localizedDescription)" } ?? "")"))
@@ -503,6 +565,8 @@ extension PinLink: CBCentralManagerDelegate, CBPeripheralDelegate {
         switch cipher!.decrypt(raw) {
         case .frame(let seq, let f):
             if f.first != 2 || verbose { say("<- PLAIN seq \(seq) \(f.count)B  \(f.short())") }
+            // Record notifications arrive unasked, so keep them out of the request/reply inbox.
+            if let c = PlaudProtocol.cmdID(f), (20...23).contains(c) { recordEvent(c, f); return }
             inbox.push(f)
         case .replay(let seq): say("<- replayed seq \(seq), dropped")
         case .bad: say("<- UNDECRYPTABLE \(raw.count)B  \(raw.short())")

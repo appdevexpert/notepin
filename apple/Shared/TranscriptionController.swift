@@ -183,6 +183,7 @@ final class TranscriptionController: ObservableObject {
                     doneInRun += 1
                     revision += 1
                     queue.removeAll { $0.session == item.session }
+                    InsightsController.shared.transcriptSaved(item)
                 } catch {
                     if Task.isCancelled { break }
                     lastError = "Recording \(item.started.formatted(date: .abbreviated, time: .shortened)): \(Self.short(error))"
