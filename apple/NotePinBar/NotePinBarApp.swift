@@ -5,400 +5,189 @@ import SwiftUI
 
 @main
 struct NotePinBarApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var sync = SyncController.shared
     @StateObject private var tx = TranscriptionController.shared
     @StateObject private var ai = InsightsController.shared
+    @StateObject private var app = AppModel.shared
+    @StateObject private var license = License.shared
+    @StateObject private var player = Player.shared
+    @StateObject private var updates = Updates.shared
 
     var body: some Scene {
         MenuBarExtra {
-            MenuPanel().environmentObject(sync).environmentObject(tx).environmentObject(ai)
+            MenuPanel()
+                .environmentObject(sync).environmentObject(tx).environmentObject(ai)
+                .environmentObject(app).environmentObject(license).environmentObject(updates)
         } label: {
-            Image(systemName: sync.busy ? "arrow.triangle.2.circlepath.circle.fill"
-                  : sync.lastError != nil ? "exclamationmark.circle"
-                  : tx.busy ? "text.bubble.fill" : "waveform.circle")
+            MenuBarIcon().environmentObject(sync).environmentObject(tx).environmentObject(license)
         }
         .menuBarExtraStyle(.window)
 
-        Window("Transcription", id: "transcription") {
-            TranscriptionSettingsView()
-                .environmentObject(sync).environmentObject(tx)
-                .frame(width: 480, height: 560)
-        }
-        .windowResizability(.contentSize)
-
-        WindowGroup("Transcript", id: "transcript", for: UInt32.self) { $session in
-            TranscriptWindow(session: session)
+        Window("NotePin", id: "main") {
+            MainWindow()
                 .environmentObject(sync).environmentObject(tx).environmentObject(ai)
-                .frame(minWidth: 560, minHeight: 480)
+                .environmentObject(app).environmentObject(license).environmentObject(player).environmentObject(updates)
+                .frame(minWidth: 1000, minHeight: 620)
+                .background(WindowAccessor { AppDelegate.track($0, id: "main") })
         }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1200, height: 760)
+        .commands { AppCommands(app: app, sync: sync, updates: updates) }
 
-        Window("Titles & Claude", id: "ai") {
-            AISettingsView()
-                .environmentObject(sync).environmentObject(ai)
-                .frame(width: 500, height: 620)
+        Window("Set Up NotePin", id: "setup") {
+            SetupWindow()
+                .environmentObject(sync).environmentObject(tx).environmentObject(ai)
+                .environmentObject(app).environmentObject(license)
+                .frame(width: 820, height: 488) // + 32pt hidden title bar = 520; SetupWindow extends up into it
+                .background(WindowAccessor { AppDelegate.track($0, id: "setup") })
         }
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
 
-        Window("Daily Digest", id: "digest") {
-            DigestWindow()
-                .environmentObject(sync).environmentObject(ai)
-                .frame(minWidth: 720, minHeight: 520)
+        #if DEBUG
+        // Debug only: the menu bar panel in a normal window, for UI tests (notepin://debug-panel).
+        Window("Panel Preview", id: "panel-preview") {
+            MenuPanel()
+                .environmentObject(sync).environmentObject(tx).environmentObject(ai)
+                .environmentObject(app).environmentObject(license).environmentObject(updates)
         }
-
-        Window("NotePin Log", id: "log") {
-            LogView()
-                .environmentObject(sync)
-                .frame(minWidth: 640, minHeight: 360)
-                .toolbar {
-                    Button("Reveal Log File") { NSWorkspace.shared.activateFileViewerSelecting([sync.logURL]) }
-                }
-        }
+        .windowResizability(.contentSize)
+        #endif
     }
 }
 
-struct MenuPanel: View {
-    @EnvironmentObject var sync: SyncController
+/// The NotePin menu while a window is open: Settings… ⌘, opens Settings inside the main window.
+struct AppCommands: Commands {
+    @ObservedObject var app: AppModel
+    @ObservedObject var sync: SyncController
+    @ObservedObject var updates: Updates
     @Environment(\.openWindow) private var openWindow
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: "waveform.circle.fill").font(.largeTitle).foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("NotePin").font(.headline)
-                    HStack(spacing: 6) {
-                        Text(sync.keys.map { "Pin \($0.maskedSerial)" } ?? "No keys imported")
-                            .foregroundStyle(.secondary)
-                        if let b = sync.battery, sync.keys != nil { BatteryBadge(battery: b, at: sync.batteryAt) }
-                    }
-                    .font(.caption)
-                }
-                Spacer()
-                Button {
-                    sync.syncNow()
-                } label: {
-                    Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(sync.busy || sync.keys == nil)
-                .keyboardShortcut("s")
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(sync.keys == nil ? "Import notepin-keys.json to start." : sync.status).font(.callout)
-                if let p = sync.progress {
-                    ProgressView(value: p)
-                } else if sync.busy {
-                    ProgressView().controlSize(.small)
-                }
-                if let e = sync.lastError {
-                    Text(e).font(.caption).foregroundStyle(.red).textSelection(.enabled).lineLimit(5)
-                }
-            }
-
-            Toggle("Sync automatically every 15 minutes", isOn: $sync.autoSync)
-                .disabled(sync.keys == nil)
-                .font(.callout)
-
-            TranscriptionStrip()
-            ClaudeStrip()
-
+    var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About NotePin") { app.openSettings(.about); openWindow(id: "main") }
+            Button("Check for Updates…") { updates.checkNow() }
+        }
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") { app.openSettings(nil); openWindow(id: "main") }.keyboardShortcut(",")
+        }
+        CommandGroup(replacing: .newItem) {
+            Button("Sync Now") { sync.syncNow() }.keyboardShortcut("s", modifiers: [.command, .shift])
+        }
+        CommandGroup(after: .textEditing) {
+            Button("Find in Recordings") { app.focusSearch &+= 1 }.keyboardShortcut("f")
+        }
+        CommandMenu("Recording") {
+            let item = current
+            Button("Rename…") { if let i = item { app.place = .recordings; app.renaming = i.session } }
+                .disabled(item == nil)
+            Button("Export Transcript…") { app.exporting = item?.session }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(item?.hasTranscript != true)
+            Button("Export Audio…") { if let i = item { Export.saveAudio(i) } }
+                .disabled(item?.playableURL == nil)
+            Button("Show in Finder") { if let i = item { NSWorkspace.shared.activateFileViewerSelecting([i.playableURL ?? i.folder]) } }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(item == nil)
             Divider()
-
-            Text("Recent recordings").font(.caption).foregroundStyle(.secondary)
-            if sync.items.isEmpty {
-                Text("None yet").font(.callout).foregroundStyle(.secondary)
-            }
-            ForEach(sync.items.prefix(8)) { item in
-                RecordingRow(item: item)
-            }
-            if sync.items.count > 8 {
-                Text("+ \(sync.items.count - 8) more in the folder").font(.caption).foregroundStyle(.secondary)
-            }
-
-            Divider()
-
-            HStack {
-                Button("Open Folder") {
-                    try? FileManager.default.createDirectory(at: sync.folder, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(sync.folder)
+            Button("Delete from Mac…") {
+                // ⌘⌫ in a text field keeps its normal meaning (delete to start of line).
+                if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.isEditable {
+                    tv.deleteToBeginningOfLine(nil); return
                 }
-                Button("Change…") { chooseFolder() }
-                Spacer()
-                Button("Log") {
-                    NSApp.activate()
-                    openWindow(id: "log")
-                }
+                app.confirmDelete = item?.session
             }
-            HStack {
-                Button(sync.keys == nil ? "Import Keys…" : "Replace Keys…") { importKeys() }
-                Spacer()
-                Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
-            }
-        }
-        .padding(14)
-        .frame(width: 360)
-        .onAppear { sync.reloadItems(); InsightsController.shared.backfillTitles() }
-    }
-
-    private func importKeys() {
-        NSApp.activate()
-        let p = NSOpenPanel()
-        p.allowedContentTypes = [.json]
-        p.message = "Choose notepin-keys.json (made by scripts/export_keys.py)"
-        if p.runModal() == .OK, let url = p.url {
-            let msg = sync.importKeys(from: url)
-            let a = NSAlert()
-            a.messageText = msg
-            a.runModal()
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(item == nil)
         }
     }
 
-    private func chooseFolder() {
-        NSApp.activate()
-        let p = NSOpenPanel()
-        p.canChooseFiles = false
-        p.canChooseDirectories = true
-        p.canCreateDirectories = true
-        p.directoryURL = sync.folder
-        p.message = "Where should NotePin recordings be saved?"
-        if p.runModal() == .OK, let url = p.url { sync.setFolder(url) }
+    /// The open recording, only while the library shows one (not in Settings or while typing a new title).
+    private var current: RecordingStore.Item? {
+        guard app.settings == nil, app.place == .recordings, app.renaming == nil, let s = app.selected else { return nil }
+        return sync.items.first { $0.session == s }
     }
 }
 
-struct RecordingRow: View {
-    @EnvironmentObject var tx: TranscriptionController
-    @EnvironmentObject var ai: InsightsController
-    @Environment(\.openWindow) private var openWindow
-    let item: RecordingStore.Item
-
-    var body: some View {
-        let _ = tx.revision
-        HStack(spacing: 8) {
-            Button {
-                if let u = item.playableURL { NSWorkspace.shared.open(u) }
-            } label: {
-                HStack {
-                    Image(systemName: item.entry.decodeError == nil ? "play.circle" : "exclamationmark.triangle")
-                    if let title = ai.insights(item).title {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(title).lineLimit(1)
-                            Text(item.started.formatted(date: .abbreviated, time: .shortened)).font(.caption2).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Text(item.started.formatted(date: .abbreviated, time: .shortened))
-                    }
-                    Spacer()
-                    Text(SyncController.duration(item)).foregroundStyle(.secondary).monospacedDigit()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            transcriptButton.frame(width: 18)
-        }
-        .font(.callout)
-        .contextMenu {
-            if item.hasTranscript {
-                Button("Show Transcript") { show() }
-                Button("Open Transcript .txt") { NSWorkspace.shared.open(item.transcriptTextURL) }
-                Button("Redo Title") { ai.retitle(item) }.disabled(ai.onDevice != .available)
-            }
-            if tx.activeModel != nil {
-                Button(item.hasTranscript ? "Re-transcribe" : "Transcribe Now") {
-                    item.hasTranscript ? tx.retranscribe(item) : tx.enqueue([item])
-                }
-                .disabled(tx.current == item.session || tx.isQueued(item))
-            }
-            Divider()
-            Button("Reveal in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([item.oggURL ?? item.folder.appendingPathComponent("plaud_\(item.session).bin")])
-            }
-            if let ogg = item.oggURL {
-                Button("Copy .ogg Path") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(ogg.path, forType: .string)
-                }
-            }
-        }
+/// Grabs the NSWindow behind a SwiftUI scene.
+struct WindowAccessor: NSViewRepresentable {
+    let onWindow: (NSWindow) -> Void
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async { if let w = v.window { onWindow(w) } }
+        return v
     }
-
-    @ViewBuilder private var transcriptButton: some View {
-        if tx.current == item.session {
-            ProgressView().controlSize(.mini).help("Transcribing…")
-        } else if item.hasTranscript {
-            Button { show() } label: { Image(systemName: "text.bubble") }.buttonStyle(.borderless).help("Show transcript")
-        } else if tx.isQueued(item) {
-            Image(systemName: "clock").foregroundStyle(.secondary).help("Waiting to be transcribed")
-        } else if tx.activeModel != nil {
-            Button { tx.enqueue([item]) } label: { Image(systemName: "text.badge.plus") }
-                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Transcribe")
-        }
-    }
-
-    private func show() {
-        NSApp.activate()
-        openWindow(id: "transcript", value: item.session)
-    }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
-/// One line in the popup: set-up prompt when no model is downloaded, otherwise live status.
-struct TranscriptionStrip: View {
-    @EnvironmentObject var tx: TranscriptionController
-    @Environment(\.openWindow) private var openWindow
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private static var windows: [String: NSWindow] = [:]
+    private static var observers: [NSObjectProtocol] = []
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Image(systemName: "text.bubble").foregroundStyle(.tint)
-                if tx.activeModel == nil && !tx.anyInstalling {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Transcribe on this Mac").font(.callout)
-                        Text("Download a Whisper model once; audio stays on your Mac.").font(.caption).foregroundStyle(.secondary)
-                    }
-                } else {
-                    Text(tx.status).font(.callout).lineLimit(1)
-                }
-                Spacer()
-                if tx.busy {
-                    Button { tx.cancelQueue() } label: { Image(systemName: "stop.circle") }.buttonStyle(.borderless).help("Stop transcribing")
-                }
-                Button(tx.activeModel == nil && !tx.anyInstalling ? "Set Up…" : "Settings…") {
-                    NSApp.activate()
-                    openWindow(id: "transcription")
-                }
-            }
-            if let p = tx.currentProgress { ProgressView(value: p).controlSize(.small) }
-            if let e = tx.lastError { Text(e).font(.caption).foregroundStyle(.red).lineLimit(2) }
+    func applicationDidFinishLaunching(_ n: Notification) {
+        #if DEBUG
+        // UI tests: `-debugAppearance dark` renders the app in dark mode without touching the system setting.
+        if let a = UserDefaults.standard.string(forKey: "debugAppearance") {
+            NSApp.appearance = NSAppearance(named: a == "dark" ? .darkAqua : .aqua)
         }
-    }
-}
-
-struct TranscriptWindow: View {
-    @EnvironmentObject var sync: SyncController
-    @EnvironmentObject var tx: TranscriptionController
-    @EnvironmentObject var ai: InsightsController
-    @Environment(\.openWindow) private var openWindow
-    let session: UInt32?
-    @State private var tab = "transcript"
-
-    var body: some View {
-        let _ = tx.revision
-        if let item = sync.items.first(where: { $0.session == session }) {
-            let ins = ai.insights(item)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(ins.title ?? item.started.formatted(date: .complete, time: .shortened)).font(.headline)
-                        if ins.title != nil { Text(item.started.formatted(date: .complete, time: .shortened)).font(.subheadline) }
-                        if let t = item.transcript {
-                            Text("\(SyncController.duration(item)) · \(t.language) · \(tx.model(t.model)?.title ?? t.model)")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        if let ex = ins.excerpt { Text(ex).font(.callout).foregroundStyle(.secondary).padding(.top, 2) }
-                    }
-                    Spacer()
-                    if let u = item.playableURL { Button("Play") { NSWorkspace.shared.open(u) } }
-                    Menu {
-                        Button("Open .txt") { NSWorkspace.shared.open(item.transcriptTextURL) }.disabled(!item.hasTranscript)
-                        Button("Re-transcribe") { tx.retranscribe(item) }.disabled(tx.activeModel == nil || tx.busy)
-                        Button("Redo Title") { ai.retitle(item) }.disabled(!item.hasTranscript || ai.onDevice != .available)
-                    } label: { Image(systemName: "ellipsis.circle") }
-                    .menuStyle(.borderlessButton).fixedSize()
-                }
-                .padding(14)
-                Picker("", selection: $tab) {
-                    Text("Transcript").tag("transcript")
-                    ForEach(InsightKind.allCases) { k in Text(k.title).tag(k.rawValue) }
-                    Text("Ask").tag("ask")
-                }
-                .pickerStyle(.segmented).labelsHidden()
-                .padding(.horizontal, 14).padding(.bottom, 10)
-                .disabled(!item.hasTranscript)
-                Divider()
-                ScrollView {
-                    Group {
-                        if tab == "transcript" || !item.hasTranscript {
-                            if let t = item.transcript { TranscriptBody(transcript: t) }
-                            else if tx.current == item.session { ProgressView(value: tx.currentProgress ?? 0) { Text("Transcribing…") } }
-                            else { Text("Not transcribed yet.").foregroundStyle(.secondary) }
-                        } else if let k = InsightKind(rawValue: tab) {
-                            ClaudePane(item: item, kind: k, onSetUp: setUp)
-                        } else {
-                            AskPane(item: item, onSetUp: setUp)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                }
-            }
-        } else {
-            Text("Recording not found.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+        #endif
+        Analytics.start()
+        Analytics.track("app_opened")
+        License.shared.revalidate()
+        Updates.shared.start()
+        MainActor.assumeIsolated {
+            // First launch, or setup not finished: show the setup window.
+            if AppModel.shared.needsSetup { AppModel.shared.requestSetupWindow = true }
         }
     }
 
-    private func setUp() { NSApp.activate(); openWindow(id: "ai") }
-}
-
-/// Popup line for Claude: status plus Daily Digest and settings.
-struct ClaudeStrip: View {
-    @EnvironmentObject var ai: InsightsController
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "sparkles").foregroundStyle(.tint)
-            if ai.provider == .none {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Summaries & daily digests").font(.callout)
-                    Text("Use your Claude plan via Claude Code, or an API key.").font(.caption).foregroundStyle(.secondary)
-                }
-            } else {
-                Text(ai.titling != nil ? "Writing titles on this Mac…" : ai.claudeSummary).font(.callout).lineLimit(1)
-            }
-            Spacer()
-            Button("Digest…") { NSApp.activate(); openWindow(id: "digest") }
-            Button(ai.provider == .none ? "Set Up…" : "Settings…") { NSApp.activate(); openWindow(id: "ai") }
-        }
-    }
-}
-
-/// Days on the left, that day's digest on the right.
-struct DigestWindow: View {
-    @EnvironmentObject var sync: SyncController
-    @EnvironmentObject var ai: InsightsController
-    @Environment(\.openWindow) private var openWindow
-    @State private var day: String?
-
-    private var days: [String] {
-        var seen = Set<String>()
-        return sync.items.map(\.dayKey).filter { seen.insert($0).inserted }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        MainActor.assumeIsolated { AppModel.shared.requestMainWindow = true }
+        return true
     }
 
-    var body: some View {
-        let _ = ai.revision
-        NavigationSplitView {
-            List(days, id: \.self, selection: $day) { d in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Days.title(d))
-                    let n = sync.items.filter { $0.dayKey == d }.count
-                    Text("\(n) recording\(n == 1 ? "" : "s")\(ai.digest(d) != nil ? " · digest" : "")").font(.caption).foregroundStyle(.secondary)
-                }
-                .tag(d)
-            }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190)
-        } detail: {
-            if let day {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(Days.date(day)?.formatted(date: .complete, time: .omitted) ?? day).font(.title2.bold())
-                        DigestPane(day: day) { NSApp.activate(); openWindow(id: "ai") }
-                    }
-                    .padding(20)
-                }
-            } else {
-                Text("Pick a day").foregroundStyle(.secondary)
+    func application(_ application: NSApplication, open urls: [URL]) {
+        // notepin://activate?key=… from the license email's Activate button.
+        for u in urls where u.scheme == "notepin" {
+            #if DEBUG
+            if u.host == "debug-panel" { MainActor.assumeIsolated { AppModel.shared.requestPanelPreview = true }; continue }
+            #endif
+            let key = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "key" }?.value
+            MainActor.assumeIsolated {
+                AppModel.shared.pendingLicenseKey = key
+                AppModel.shared.requestSetupWindow = true
             }
         }
-        .onAppear { if day == nil { day = days.first } }
+    }
+
+    /// Dock icon and the normal Mac menu only while a window is open; menu bar only otherwise.
+    static func track(_ w: NSWindow, id: String) {
+        guard windows[id] !== w else { return }
+        windows[id] = w
+        if id == "main" {
+            w.titlebarAppearsTransparent = true
+            w.isMovableByWindowBackground = false
+            w.setFrameAutosaveName("NotePinMain")
+        }
+        if id == "setup" {
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.styleMask.insert(.fullSizeContentView)
+            w.center()
+        }
+        observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+            DispatchQueue.main.async { updatePolicy(closing: w) }
+        })
+        updatePolicy(closing: nil)
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+    }
+
+    private static func updatePolicy(closing: NSWindow?) {
+        let open = windows.values.contains { $0 !== closing && $0.isVisible }
+        let want: NSApplication.ActivationPolicy = open ? .regular : .accessory
+        if NSApp.activationPolicy() != want { NSApp.setActivationPolicy(want) }
+        if open { NSApp.activate(ignoringOtherApps: true) }
     }
 }

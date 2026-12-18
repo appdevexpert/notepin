@@ -1,0 +1,19 @@
+// Build settings for NotePin (macOS).
+//
+// Source builds use the defaults below: ad-hoc signed, no license check,
+// no analytics, no automatic updates. Nothing is sent anywhere.
+//
+// The signed release on notepin.dev reads its own values from Official.xcconfig,
+// which is not in the repository. Copy Official.xcconfig.example to start one.
+
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+OTHER_CODE_SIGN_FLAGS =
+
+NP_LICENSE_REQUIRED = NO
+NP_POLAR_ORG =
+NP_POSTHOG_KEY =
+NP_FEED_URL =
+NP_UPDATE_KEY =
+
+#include? "Official.xcconfig"

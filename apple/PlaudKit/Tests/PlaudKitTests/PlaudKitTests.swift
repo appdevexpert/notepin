@@ -85,4 +85,28 @@ final class PlaudKitTests: XCTestCase {
         let py = try Data(contentsOf: bin.deletingPathExtension().appendingPathExtension("ogg"))
         XCTAssertEqual(r.ogg, py, "Swift and Python Ogg output differ")
     }
+
+    /// Delete moves only that recording's files to the Trash and remembers it, so a later sync does not copy it again.
+    func testTrashMovesOnlyThatRecordingAndRemembersIt() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("np-trash-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let entry = #"{"size":1,"crc32":"00000000","started":"2026-12-01 10:00:00","synced_at":"2026-12-01T10:00:00"}"#
+        try Data("{\"1\":\(entry),\"10\":\(entry)}".utf8).write(to: dir.appendingPathComponent("index.json"))
+        for n in ["plaud_1.ogg", "plaud_1.json", "plaud_10.ogg"] { try Data([1]).write(to: dir.appendingPathComponent(n)) }
+
+        let store = try RecordingStore(folder: dir)
+        XCTAssertEqual(store.items.map(\.session), [10, 1])
+        try store.trash(1)
+
+        XCTAssertEqual(store.items.map(\.session), [10])
+        XCTAssertFalse(fm.fileExists(atPath: dir.appendingPathComponent("plaud_1.ogg").path))
+        XCTAssertFalse(fm.fileExists(atPath: dir.appendingPathComponent("plaud_1.json").path))
+        XCTAssertTrue(fm.fileExists(atPath: dir.appendingPathComponent("plaud_10.ogg").path))
+
+        let reopened = try RecordingStore(folder: dir)
+        XCTAssertTrue(reopened.has(1), "still known, so sync skips it")
+        XCTAssertEqual(reopened.items.map(\.session), [10])
+    }
 }

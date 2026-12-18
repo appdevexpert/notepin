@@ -179,7 +179,7 @@ final class InsightsController: ObservableObject {
     /// Called after a transcript is written.
     func transcriptSaved(_ item: RecordingStore.Item) {
         if autoTitles { queueTitle([item]) }
-        if autoSummary, claudeReady, item.insights.result(.summary) == nil { generate(.summary, item) }
+        if autoSummary, claudeReady, item.insights.notes == nil { writeNotes(item) }
     }
 
     /// Titles every transcribed recording that has no title for its current transcript.
@@ -285,6 +285,128 @@ final class InsightsController: ObservableObject {
     }
 
     func cancel(_ j: Job) { tasks[j]?.cancel() }
+
+    // MARK: notes, chat, titles the user types
+
+    func writeNotes(_ item: RecordingStore.Item) {
+        guard let t = item.transcript else { return }
+        let req = EngineRequest(system: Prompts.system, user: Prompts.notes(item, t), model: model, maxTokens: 8000)
+        start(.rec(item.session, "notes"), req) { reply, via in
+            guard let n = JSONReply.notes(reply.text, model: reply.model, via: via, source: t.created) else {
+                throw EngineError.cli("Claude’s reply couldn’t be read. Try again.")
+            }
+            var ins = item.insights
+            // Keep ticks on to-dos that are still there.
+            let done = Set((ins.notes?.actions ?? []).filter(\.done).map(\.text))
+            var fresh = n
+            fresh.actions = n.actions.map { var a = $0; a.done = done.contains(a.text); return a }
+            ins.notes = fresh
+            try ins.save(folder: item.folder, session: item.session)
+        }
+    }
+
+    func toggleAction(_ item: RecordingStore.Item, _ id: UUID) {
+        var ins = item.insights
+        guard var n = ins.notes, let i = n.actions.firstIndex(where: { $0.id == id }) else { return }
+        n.actions[i].done.toggle()
+        ins.notes = n
+        try? ins.save(folder: item.folder, session: item.session)
+        revision += 1
+    }
+
+    func rename(_ item: RecordingStore.Item, _ title: String) {
+        var ins = item.insights
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        ins.userTitle = t.isEmpty ? nil : t
+        try? ins.save(folder: item.folder, session: item.session)
+        revision += 1
+    }
+
+    func setLanguage(_ item: RecordingStore.Item, _ code: String?) {
+        var ins = item.insights
+        ins.language = code
+        try? ins.save(folder: item.folder, session: item.session)
+        revision += 1
+    }
+
+    func chat(_ item: RecordingStore.Item) -> [ChatMessage] { insights(item).chat ?? [] }
+
+    /// Sends a question (or follow-up). Typed questions wait if AI isn't set up yet (the caller keeps the text).
+    func send(_ question: String, _ item: RecordingStore.Item) {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, let t = item.transcript else { return }
+        var ins = item.insights
+        var history = ins.chat ?? []
+        history.append(ChatMessage(role: .user, text: q))
+        ins.chat = history
+        try? ins.save(folder: item.folder, session: item.session)
+        revision += 1
+        let req = EngineRequest(system: Prompts.system, user: Prompts.chat(history, item, t), model: model, maxTokens: 8000)
+        start(.rec(item.session, "chat"), req) { reply, _ in
+            if Task.isCancelled { return }
+            var ins = item.insights
+            var h = ins.chat ?? []
+            h.append(ChatMessage(role: .assistant, text: reply.text.trimmingCharacters(in: .whitespacesAndNewlines)))
+            ins.chat = h
+            try ins.save(folder: item.folder, session: item.session)
+        }
+    }
+
+    /// Stop the answer being written. What was written so far is kept and marked as stopped.
+    func stopChat(_ item: RecordingStore.Item) {
+        let j = Job.rec(item.session, "chat")
+        let partial = running[j] ?? ""
+        tasks[j]?.cancel()
+        var ins = item.insights
+        var h = ins.chat ?? []
+        h.append(ChatMessage(role: .assistant, text: partial, stopped: true))
+        ins.chat = h
+        try? ins.save(folder: item.folder, session: item.session)
+        revision += 1
+    }
+
+    func clearChat(_ item: RecordingStore.Item) {
+        var ins = item.insights
+        ins.chat = nil
+        try? ins.save(folder: item.folder, session: item.session)
+        errors[.rec(item.session, "chat")] = nil
+        revision += 1
+    }
+
+    func clearError(_ j: Job) { errors[j] = nil }
+
+    /// Daily digest as structured JSON (brief, to-dos, worth keeping).
+    func writeDigest(_ day: String) {
+        let items = dayItems(day)
+        let recs = items.compactMap { i in i.transcript.map { (i, $0, i.insights.displayTitle) } }
+        guard !recs.isEmpty else { return }
+        let newest = recs.map(\.1.created).max()
+        let req = EngineRequest(system: Prompts.system, user: Prompts.digestJSON(day: day, recs), model: model, maxTokens: 8000)
+        let root = SyncController.shared.folder
+        start(.day(day), req) { reply, via in
+            guard JSONReply.digest(reply.text) != nil else { throw EngineError.cli("Claude’s reply couldn’t be read. Try again.") }
+            try Digest(day: day, sessions: items.map(\.session),
+                       result: ClaudeResult(kind: "digest", reply: reply, via: via, source: newest)).save(root: root)
+        }
+    }
+
+    /// Plain-words problem for a failed Claude job: title and what to do.
+    static func explain(_ message: String) -> (title: String, body: String) {
+        let m = message.lowercased()
+        if m.contains("limit") || m.contains("429") || m.contains("usage") {
+            return ("You’ve reached your Claude limit", "Your plan has no messages left right now. Try again later, or use an API key instead.")
+        }
+        if m.contains("not logged in") || m.contains("sign") || m.contains("401") || m.contains("rejected") {
+            return ("Claude is signed out", "Sign in to Claude again, or check your API key in AI settings.")
+        }
+        if m.contains("internet") || m.contains("offline") || m.contains("network") || m.contains("connection") {
+            return ("You’re offline", "Claude needs the internet. The transcript and audio still work.")
+        }
+        if m.contains("connect claude") || m.contains("not installed") || m.contains("add your") {
+            return ("AI isn’t set up", "Connect your Claude plan or an API key in Settings.")
+        }
+        return ("Something went wrong", message)
+    }
 
     private func start(_ job: Job, _ req: EngineRequest, save: @escaping (EngineReply, String) throws -> Void) {
         guard tasks[job] == nil else { return }

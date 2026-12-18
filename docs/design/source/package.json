@@ -1,0 +1,9 @@
+{
+  "type": "module",
+  "private": true,
+  "description": "Builds notepin-mac-flows-v5.fig from these JSX sources. Run: npm install && node build.mjs",
+  "dependencies": {
+    "@open-pencil/core": "0.18.0",
+    "@open-pencil/scene-graph": "0.18.0"
+  }
+}

@@ -26,3 +26,13 @@ scripts/llm_eval/facts.json
 scripts/llm_eval/out_*.txt
 scripts/llm_eval/run
 scripts/llm_eval/probe
+dist/
+
+# signing, license, analytics and update settings for the official release
+apple/Config/Official.xcconfig
+
+# update archives: deployed to notepin.dev from this folder, too big for git
+web/updates/*.zip
+web/.vercel/
+
+node_modules/

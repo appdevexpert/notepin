@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>NotePin Bar</string>
+	<string>NotePin</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -13,18 +13,43 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
+	<string>NotePin</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.appeneure.notepin</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>notepin</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NPLicenseRequired</key>
+	<string>$(NP_LICENSE_REQUIRED)</string>
+	<key>NPPolarOrganization</key>
+	<string>$(NP_POLAR_ORG)</string>
+	<key>NPPostHogKey</key>
+	<string>$(NP_POSTHOG_KEY)</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>NotePin Bar connects to your Plaud NotePin to download your recordings.</string>
+	<string>Bluetooth is used to find your pin and copy its recordings.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>GPL-3.0. An independent app, not made or endorsed by Plaud.</string>
+	<key>SUEnableInstallerLauncherService</key>
+	<false/>
+	<key>SUFeedURL</key>
+	<string>$(NP_FEED_URL)</string>
+	<key>SUPublicEDKey</key>
+	<string>$(NP_UPDATE_KEY)</string>
 </dict>
 </plist>

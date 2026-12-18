@@ -1,5 +1,6 @@
 import Foundation
 import PlaudKit
+import PlaudInsights
 import PlaudTranscribe
 import SwiftUI
 #if os(iOS)
@@ -32,6 +33,16 @@ final class TranscriptionController: ObservableObject {
     @Published private(set) var currentProgress: Double?
     @Published private(set) var queue: [RecordingStore.Item] = []
     @Published private(set) var lastError: String?
+    /// Recordings whose last transcription failed, with the reason in plain words.
+    @Published private(set) var failed: [UInt32: String] = [:]
+    /// Paused by the user: the queue is kept and nothing runs until `unpause()`.
+    @Published private(set) var paused = false
+    /// Position in the current run, for "Transcribing 1 of 5".
+    var runIndex: Int { doneInRun + 1 }
+    var runTotal: Int { doneInRun + queue.count }
+    /// Called when an automatic run finishes, with the recordings it transcribed.
+    var onRunFinished: (([RecordingStore.Item]) -> Void)?
+    private var doneItems: [RecordingStore.Item] = []
     /// Bumped whenever a transcript is written, so views re-read files.
     @Published private(set) var revision = 0
     @Published private(set) var diskBytes: Int64 = 0
@@ -138,7 +149,8 @@ final class TranscriptionController: ObservableObject {
         guard activeModel != nil else { return }
         let fresh = items.filter { i in i.transcribableURL != nil && current != i.session && !isQueued(i) }
         guard !fresh.isEmpty else { return }
-        if worker == nil { doneInRun = 0; runWasAutomatic = automatic }
+        if worker == nil { doneInRun = 0; doneItems = []; runWasAutomatic = automatic }
+        for i in fresh { failed[i.session] = nil }
         queue.append(contentsOf: fresh.sorted { $0.session < $1.session })
         startWorker()
     }
@@ -154,13 +166,18 @@ final class TranscriptionController: ObservableObject {
     func cancelQueue() {
         worker?.cancel()
         queue.removeAll()
+        paused = false
     }
 
+    /// Keeps the queue; the recording being transcribed starts again on unpause.
+    func pause() { paused = true; worker?.cancel() }
+    func unpause() { paused = false; resume() }
+
     /// iOS: resume a queue that was interrupted when the app went to the background.
-    func resume() { if worker == nil, !queue.isEmpty { startWorker() } }
+    func resume() { if worker == nil, !paused, !queue.isEmpty { startWorker() } }
 
     private func startWorker() {
-        guard worker == nil else { return }
+        guard worker == nil, !paused else { return }
         #if os(iOS)
         let bg = UIApplication.shared.beginBackgroundTask(withName: "Transcription") {
             MainActor.assumeIsolated { TranscriptionController.shared.worker?.cancel() }
@@ -171,7 +188,8 @@ final class TranscriptionController: ObservableObject {
                 current = item.session; currentProgress = 0; lastError = nil
                 do {
                     guard let audio = item.transcribableURL else { throw TranscribeError.noAudio(item.session) }
-                    let lang = language.isEmpty ? nil : language
+                    let own = Insights.load(folder: item.folder, session: item.session).language
+                    let lang = own ?? (language.isEmpty ? nil : language)
                     let tr = try await transcriber.transcribe(audio, model: model, language: lang) { p in
                         Task { @MainActor in
                             let c = TranscriptionController.shared
@@ -181,20 +199,24 @@ final class TranscriptionController: ObservableObject {
                     try tr.save(folder: item.folder, session: item.session, started: item.started)
                     SyncController.shared.append("transcribed \(item.session) with \(model): \(tr.segments.count) segments, \(tr.language), \(String(format: "%.1f", tr.processingSeconds)) s")
                     doneInRun += 1
+                    doneItems.append(item)
                     revision += 1
                     queue.removeAll { $0.session == item.session }
                     InsightsController.shared.transcriptSaved(item)
                 } catch {
                     if Task.isCancelled { break }
                     lastError = "Recording \(item.started.formatted(date: .abbreviated, time: .shortened)): \(Self.short(error))"
+                    failed[item.session] = Self.reason(error)
+                    revision += 1
                     SyncController.shared.append("transcription failed for \(item.session): \(error)")
                     queue.removeAll { $0.session == item.session }
                 }
             }
             current = nil; currentProgress = nil
             worker = nil
-            if doneInRun > 0, runWasAutomatic {
-                Notifier.post("Transcripts ready", "\(doneInRun) new recording\(doneInRun == 1 ? "" : "s") transcribed on this device.")
+            if doneInRun > 0, runWasAutomatic, !paused {
+                if let f = onRunFinished { f(doneItems) }
+                else { Notifier.post("Transcripts ready", "\(doneInRun) new recording\(doneInRun == 1 ? "" : "s") transcribed on this device.") }
             }
             #if os(iOS)
             UIApplication.shared.endBackgroundTask(bg)
@@ -221,6 +243,15 @@ final class TranscriptionController: ObservableObject {
     var busy: Bool { current != nil }
 
     static func bytes(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
+
+    /// The actual reason, in words a person can act on.
+    static func reason(_ e: Error) -> String {
+        let s = "\(e)".lowercased()
+        if s.contains("memory") { return "The speech model ran out of memory. Close other apps, or switch to a smaller model." }
+        if s.contains("noaudio") || s.contains("no audio") { return "The audio file is missing or couldn’t be read." }
+        if s.contains("space") { return "Your Mac is out of disk space." }
+        return "The speech model stopped with an error. Try again, or switch to a smaller model."
+    }
 
     static func short(_ e: Error) -> String {
         let s = "\(e)"

@@ -198,3 +198,57 @@ Sent across all of gate 4: FE10 ×3, cmd 1, 26, 28. No sync-stop, no delete. **A
   - iOS background tasks now end themselves when iOS expires them.
 - **Hint changed:** removed the "wake it (button)" advice. The pin advertises without it, and a press can start a recording.
 - **Verified:** the Mac's launch sync detected recording via cmd 3 in about 2 s and disconnected without sending a list. The wait-then-sync path on the iPhone still needs a real stop to confirm.
+
+## 2026-11-17: Wi-Fi transfer, groundwork (nothing sent to the pin)
+
+- **Handshake flag:** the NotePin's handshake reply has the Wi-Fi flag set at byte 9, the same as the Note Pro (`01 01 00 00 14 00 05 1e 01 01 00 00 56 02 02 02`). Plaud's hardware comparison page also lists the original NotePin with 2.4 GHz Wi-Fi.
+- **Plaud's "Fast Transfer":** per its support docs, the feature switches a large transfer from Bluetooth to Wi-Fi. The phone and pin must be on the same network, which suggests the pin joins the phone's Wi-Fi rather than hosting its own access point.
+- **The references disagree on the command numbers:**
+  - "Open Wi-Fi": plaude-archiver says cmd 16, plaudio says cmd 10.
+  - cmd 103: plaude-hla says "WiFi switch", plaudio says "privacy set" and puts it on its never-send list.
+  - No one has traced the Wi-Fi transfer protocol itself (the SDK's `IWifiAgent`).
+  - So **no Wi-Fi command gets sent until it has been seen in a capture of the Plaud app or confirmed in the NotePin firmware.**
+
+## 2026-12-15: in-app key fetch and launch setup
+- Keys can be fetched inside the Mac app: a WKWebView signs in to web.plaud.ai and reads the `pld_ut` cookie; the app then calls device/list, sn-sign and e2ee/gen_key (Fernet-encrypted replies) and adopts the bundle. NotePin serials start with 880. No Python step is needed any more.
+- Re-syncs after the key is adopted list 19 files on the pin and skip all already copied (list command `01 1a 00`, unchanged from the Note Pro).
+- Trash in the app only moves the local copy to the macOS Trash and marks it deleted so it is not copied again. Nothing is ever sent to the pin.
+- Licensing: Polar org "notepin" (license key benefit, 1 activation). Release builds require a key; source builds do not.
+
+### 2026-12-15 — license and update flows verified
+- Bought the product through Polar with the 100%-off test code. Polar issued a NOTEPIN key, limited to one Mac.
+- Pasting the key into the Release app (Paste → Activate) unlocked it. Polar recorded the activation, and the license survived a relaunch.
+- A second activation of the same key is refused by Polar with 403 "activation limit already reached". The app maps that to "This key is already used on another Mac."
+- In-app update tested from a local feed: 1.0 found 1.0.1, verified its EdDSA signature, installed it and relaunched.
+  - The first attempts failed because Sparkle's helpers were only ad-hoc signed. A post-build step now signs them with the Developer ID.
+  - The bundle version was hard-coded at 1.0. It now follows MARKETING_VERSION and CURRENT_PROJECT_VERSION.
+- Second-Mac refusal tested in the app: a copy with a separate bundle ID and no saved license tried the same key. It got Polar's 403 and showed the "This license is on another Mac" screen, as designed.
+- Keychain note: a license item written by the `security` tool gets an ACL that makes NotePin prompt for the login password. Let the app write the item itself.
+- 18:09: the installed Release build (licensed) synced on its own 15-minute timer. Steps: scan, connect, unlock (seal ok), handshake (protocol 20), battery 66%, list.
+  - Result: "11 on pin, 11 already synced, 0 new". Earlier the pin listed 19. NotePin never sends delete commands, so the pin or the Plaud app must have removed the other recordings.
+  - Nothing was lost. At 17:02 the pin listed 19 recordings and all 19 were already on the Mac. The Mac folder holds 23 .ogg files, so the 8 recordings that left the pin are still on the Mac.
+
+## 2026-12-18 — first notarized release
+- First notarization was rejected: Xcode injected `com.apple.security.get-task-allow` into the Release build. Fixed with `CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO` for Release; `scripts/release.sh` now refuses to submit a build that has it.
+- 1.0 (build 1) notarized (Accepted), stapled; Gatekeeper: "Notarized Developer ID". Appcast + update zip live on notepin-web-chi.vercel.app.
+- DMG attached to the Polar product as a File Downloads benefit, next to the license key.
+
+## 2026-12-18 — Plaud sign-in and key download (dry run)
+
+- Plaud's "Continue with Google" opens a pop-up. The embedded WKWebView dropped it
+  (no WKUIDelegate), so the button did nothing. Fixed: the sign-in view now hosts
+  pop-ups in a small window (`createWebViewWith`, `webViewDidClose`) and allows
+  script-opened windows. Not yet in a release; installed 1.0 still has the bug.
+- Signed in with Google in a Debug build run with `-debugDryRunKeys YES`. Plaud's
+  cloud returned the same device keys as the ones saved at gate 2:
+  serial, public key, private key, signature and bind token all match.
+  So `gen_key` does return the same pair on a repeat call, and signing in again
+  is safe for existing users. Nothing was saved or replaced (dry run).
+- Released 1.0.1 (build 2) with the sign-in fix: notarized and stapled, published to
+  both update feeds. The installed 1.0 found it through Check for Updates and updated
+  itself in place. It relaunched as 1.0.1, still licensed, with no keychain prompt.
+  On Polar, the download benefit now serves NotePin-1.0.1.dmg; 1.0 is turned off, not deleted.
+- Final purchase test after Polar approved the account (live checkout link, $0 with
+  NPTEST100, no card asked for). The confirmation page granted a NotePin license key
+  and offered NotePin-1.0.1.dmg. The key validates with Polar: granted, 1 activation
+  allowed, 0 used, no expiry. NPTEST100 now has 2 of 5 uses spent.

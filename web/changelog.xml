@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>NotePin changelog</title>
+    <link>https://www.notepin.dev/changelog</link>
+    <description>What changed in each version of NotePin, the Mac app for the Plaud NotePin.</description>
+    <language>en</language>
+    <atom:link href="https://www.notepin.dev/changelog.xml" rel="self" type="application/rss+xml"/>
+    <!-- LAUNCH_DATE placeholder: keep in sync with changelog.html -->
+    <lastBuildDate>Tue, 12 Jan 2027 12:00:00 GMT</lastBuildDate>
+    <item>
+      <title>NotePin 1.0</title>
+      <link>https://www.notepin.dev/changelog#v1.0</link>
+      <guid isPermaLink="false">notepin-1.0</guid>
+      <pubDate>Tue, 12 Jan 2027 12:00:00 GMT</pubDate>
+      <description>New: First release: Bluetooth sync, on-device transcripts, notes from Claude.</description>
+    </item>
+  </channel>
+</rss>

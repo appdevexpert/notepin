@@ -15,11 +15,14 @@ public final class RecordingStore: @unchecked Sendable {
         public var caf: String?
         public var seconds: Double?
         public var decodeError: String?
+        /// Moved to the Trash by the user. Kept in the index so the next sync doesn't copy it back.
+        public var deleted: Bool?
 
         enum CodingKeys: String, CodingKey {
             case size, crc32, started, ogg, caf, seconds
             case syncedAt = "synced_at"
             case decodeError = "decode_error"
+            case deleted
         }
     }
 
@@ -52,8 +55,20 @@ public final class RecordingStore: @unchecked Sendable {
 
     public var items: [Item] {
         lock.lock(); defer { lock.unlock() }
-        return index.compactMap { k, v in UInt32(k).map { Item(session: $0, entry: v, folder: folder) } }
+        return index.compactMap { k, v in v.deleted == true ? nil : UInt32(k).map { Item(session: $0, entry: v, folder: folder) } }
             .sorted { $0.session > $1.session }
+    }
+
+    /// Move a recording's files on this Mac to the Trash. Nothing is sent to the pin.
+    public func trash(_ session: UInt32) throws {
+        let fm = FileManager.default
+        let prefix = "plaud_\(session)."
+        for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(prefix) {
+            try? fm.trashItem(at: folder.appendingPathComponent(name), resultingItemURL: nil)
+        }
+        lock.lock(); index[String(session)]?.deleted = true; let snapshot = index; lock.unlock()
+        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try enc.encode(snapshot).write(to: indexURL, options: .atomic)
     }
 
     /// Save one downloaded recording: raw bytes always, then decoded copies if decoding works.

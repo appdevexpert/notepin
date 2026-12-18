@@ -74,8 +74,31 @@ public struct Insights: Codable, Equatable, Sendable {
     public var titleNote: String?
     public var results: [String: ClaudeResult] = [:]
     public var asks: [ClaudeResult] = []
+    /// A title the user typed. Never replaced by a generated one.
+    public var userTitle: String?
+    /// Structured notes (summary, decisions, action items) from Claude.
+    public var notes: RecordingNotes?
+    /// The chat about this recording, oldest first.
+    public var chat: [ChatMessage]?
+    /// Language the user picked for this recording ("en"), or nil for the app default.
+    public var language: String?
 
     public init() {}
+
+    enum CodingKeys: String, CodingKey { case title, excerpt, titleSource, titleNote, results, asks, userTitle, notes, chat, language }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        excerpt = try c.decodeIfPresent(String.self, forKey: .excerpt)
+        titleSource = try c.decodeIfPresent(Date.self, forKey: .titleSource)
+        titleNote = try c.decodeIfPresent(String.self, forKey: .titleNote)
+        results = (try? c.decodeIfPresent([String: ClaudeResult].self, forKey: .results)) ?? [:]
+        asks = (try? c.decodeIfPresent([ClaudeResult].self, forKey: .asks)) ?? []
+        userTitle = try? c.decodeIfPresent(String.self, forKey: .userTitle)
+        notes = try? c.decodeIfPresent(RecordingNotes.self, forKey: .notes)
+        chat = try? c.decodeIfPresent([ChatMessage].self, forKey: .chat)
+        language = try? c.decodeIfPresent(String.self, forKey: .language)
+    }
 
     public func result(_ k: InsightKind) -> ClaudeResult? { results[k.rawValue] }
 

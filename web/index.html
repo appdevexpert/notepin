@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NotePin: Mac app for Plaud NotePin, offline transcription</title>
+<meta name="description" content="Copy Plaud NotePin recordings to your Mac over Bluetooth and transcribe them on-device. No minute limits or subscription. Open source, $9.99 once.">
+<link rel="canonical" href="https://www.notepin.dev/">
+<meta name="theme-color" content="#FFFFFF">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="alternate" type="application/rss+xml" title="NotePin changelog" href="/changelog.xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NotePin">
+<meta property="og:title" content="NotePin: Mac app for Plaud NotePin, offline transcription">
+<meta property="og:description" content="Copy Plaud NotePin recordings to your Mac over Bluetooth and transcribe them on-device. No minute limits or subscription. Open source, $9.99 once.">
+<meta property="og:url" content="https://www.notepin.dev/">
+<meta property="og:image" content="https://www.notepin.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="NotePin: your NotePin recordings, transcribed on your Mac.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="NotePin: Mac app for Plaud NotePin, offline transcription">
+<meta name="twitter:description" content="Copy Plaud NotePin recordings to your Mac over Bluetooth and transcribe them on-device. No minute limits or subscription. Open source, $9.99 once.">
+<meta name="twitter:image" content="https://www.notepin.dev/og.png">
+<link rel="stylesheet" href="/assets/site.css?v=3">
+<script defer src="/assets/site.js?v=1"></script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://www.notepin.dev/#org",
+      "name": "NotePin",
+      "url": "https://www.notepin.dev/",
+      "logo": "https://www.notepin.dev/apple-touch-icon.png",
+      "sameAs": ["https://github.com/appdevexpert/notepin"]
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://www.notepin.dev/#app",
+      "name": "NotePin",
+      "description": "Copy Plaud NotePin recordings to your Mac over Bluetooth and transcribe them on-device. No minute limits or subscription. Open source, $9.99 once.",
+      "url": "https://www.notepin.dev/",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "macOS 14 or later",
+      "softwareVersion": "1.0",
+      "image": "https://www.notepin.dev/og.png",
+      "screenshot": "https://www.notepin.dev/assets/app-window.png",
+      "downloadUrl": "https://github.com/appdevexpert/notepin/releases/latest",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "isAccessibleForFree": false,
+      "publisher": { "@id": "https://www.notepin.dev/#org" },
+      "offers": {
+        "@type": "Offer",
+        "price": "9.99",
+        "priceCurrency": "USD",
+        "url": "https://www.notepin.dev/#buy",
+        "availability": "https://schema.org/InStock",
+        "description": "One-time purchase for one Mac. No subscription."
+      }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://www.notepin.dev/#source",
+      "name": "NotePin source code",
+      "codeRepository": "https://github.com/appdevexpert/notepin",
+      "programmingLanguage": "Swift",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "targetProduct": { "@id": "https://www.notepin.dev/#app" }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://www.notepin.dev/#faq",
+      "mainEntity": [
+        { "@type": "Question", "name": "Do I still need the Plaud app?", "acceptedAnswer": { "@type": "Answer", "text": "Only once. During setup you sign in to Plaud so your pin can be unlocked. After that, NotePin copies recordings without the Plaud app or the internet." } },
+        { "@type": "Question", "name": "Does my audio leave my Mac?", "acceptedAnswer": { "@type": "Answer", "text": "No. Recordings and transcripts stay on your Mac. If you turn on Claude notes, only the transcript text is sent to Claude, never the audio." } },
+        { "@type": "Question", "name": "Can it harm my pin?", "acceptedAnswer": { "@type": "Answer", "text": "It only reads from the pin. It never deletes, formats or updates anything on it." } },
+        { "@type": "Question", "name": "Which Plaud devices does it support?", "acceptedAnswer": { "@type": "Answer", "text": "It is built and tested on the original Plaud NotePin. Other Plaud recorders are not supported yet." } },
+        { "@type": "Question", "name": "Is it really open source?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The full source is on GitHub under GPL-3.0. You can build it for free; the $9.99 app is the signed, ready-to-run version." } },
+        { "@type": "Question", "name": "Is NotePin made by Plaud?", "acceptedAnswer": { "@type": "Answer", "text": "No. It is an independent app and is not affiliated with Plaud." } }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<header class="nav">
+  <div class="inner">
+    <a class="brand" href="/" aria-label="NotePin home">
+      <svg width="28" height="28" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#FFE14D"/><rect x="32" y="16" width="36" height="68" rx="18" fill="#1A1A18"/><rect x="42" y="36" width="16" height="5" rx="2.5" fill="#FFE14D"/><rect x="42" y="47.5" width="16" height="5" rx="2.5" fill="#FFE14D"/><rect x="42" y="59" width="9" height="5" rx="2.5" fill="#FFE14D"/></svg>
+      <span>NotePin</span>
+    </a>
+    <span class="space"></span>
+    <a class="nav-link opt" href="/#how-it-works">How it works</a>
+    <a class="nav-link opt" href="/#faq">FAQ</a>
+    <a class="nav-link" href="/changelog">Changelog</a>
+    <!-- GITHUB_URL -->
+    <a class="nav-link" href="https://github.com/appdevexpert/notepin" data-track="github_clicked" data-location="nav"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7 3 12l5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>GitHub</a>
+    <!-- BUY_URL -->
+    <a class="btn-sm" href="https://buy.polar.sh/polar_cl_ouHOF16Wv46QdPp3HbmBjzGyU1V9Cw4yL5FD110ZOIY" data-track="buy_clicked" data-location="nav">Buy · $9.99</a>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <p class="eyebrow">Open source · Mac app for the Plaud NotePin</p>
+    <h1><span>Your NotePin recordings,</span> <span>transcribed on your Mac.</span></h1>
+    <p class="lead">Copies recordings straight off the pin over Bluetooth, writes the transcript on your Mac, and keeps every file. No minute limits. No subscription. Nothing uploaded.</p>
+    <div class="actions">
+      <!-- BUY_URL -->
+      <a class="btn" href="https://buy.polar.sh/polar_cl_ouHOF16Wv46QdPp3HbmBjzGyU1V9Cw4yL5FD110ZOIY" data-track="buy_clicked" data-location="hero"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v8.5M8.5 12.5 12 16l3.5-3.5"/></svg>Buy for $9.99</a>
+      <!-- GITHUB_URL -->
+      <a class="btn secondary" href="https://github.com/appdevexpert/notepin" data-track="github_clicked" data-location="hero"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7 3 12l5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>Build it free from source</a>
+    </div>
+    <p class="req">One-time purchase · One Mac · macOS 14 or later</p>
+    <!-- SCREENSHOT: replace assets/app-window.webp + .png (2400×1520, window only) with a real screenshot -->
+    <div class="shot">
+      <picture>
+        <source srcset="/assets/app-window.webp?v=1" type="image/webp">
+        <img src="/assets/app-window.png?v=1" width="2400" height="1520" alt="The NotePin window: a recording called Pricing call with Dana, with notes on the left and the transcript on the right, one line highlighted in yellow." fetchpriority="high">
+      </picture>
+    </div>
+  </section>
+  <div class="rule"></div>
+
+  <section class="section" id="what-it-does">
+    <div class="inner">
+      <div class="heading">
+        <h2>Everything stays on your Mac</h2>
+        <p>The pin records. NotePin does the rest, without the Plaud app open.</p>
+      </div>
+      <div class="features">
+        <div class="feat">
+          <div class="ic"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 9A8 8 0 0 0 5.2 7.5M4.5 4v4h4M4.5 15a8 8 0 0 0 14.3 1.5M19.5 20v-4h-4"/></svg></div>
+          <h3>Syncs by itself</h3>
+          <p>Every 15 minutes while the pin is near your Mac, over Bluetooth. No phone, no cloud.</p>
+        </div>
+        <div class="feat">
+          <div class="ic"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5v3M8 7.5v9M12 4v16M16 8v8M20 10.5v3"/></svg></div>
+          <h3>Transcripts with no limits</h3>
+          <p>Whisper runs on your Mac, so a full day of recordings costs nothing and goes nowhere.</p>
+        </div>
+        <div class="feat">
+          <div class="ic"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-4.5 3.5V17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M7.5 9h9M7.5 12.5h6"/></svg></div>
+          <h3>Click a line, hear it</h3>
+          <p>Notes and transcript sit side by side. Every line links to the moment it was said.</p>
+        </div>
+        <div class="feat">
+          <div class="ic"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m11 4 1.7 4.8L17.5 10.5l-4.8 1.7L11 17l-1.7-4.8-4.8-1.7 4.8-1.7Z"/><path d="m18.5 15 .7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7Z"/></svg></div>
+          <h3>Notes if you want them</h3>
+          <p>Summaries, decisions and to-dos from Claude, using the plan or key you already have. Optional.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section alt" id="how-it-works">
+    <div class="inner">
+      <div class="heading">
+        <h2>Set up in about five minutes</h2>
+      </div>
+      <ol class="steps">
+        <li class="step"><span class="n">1</span><h3>Buy and enter your key</h3><p>Your license key arrives by email. Paste it in once.</p></li>
+        <li class="step"><span class="n">2</span><h3>Connect your pin</h3><p>Sign in to Plaud one time so the pin unlocks. After that it works offline.</p></li>
+        <li class="step"><span class="n">3</span><h3>Pick a speech model</h3><p>A one-time download, from 150 MB to 650 MB.</p></li>
+        <li class="step"><span class="n">4</span><h3>Forget about it</h3><p>New recordings show up, already transcribed and titled.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section" id="open-source">
+    <div class="inner">
+      <div class="two">
+        <div class="text">
+          <div class="heading">
+            <h2>Open source, and paid for</h2>
+            <p>All the code is on GitHub under GPL-3.0. Read it, change it, or build it yourself for free.</p>
+          </div>
+          <p>Buying the signed app saves you the setup, gets you automatic updates, and pays for the work.</p>
+        </div>
+        <div class="repo">
+          <!-- GITHUB_URL -->
+          <a class="top" href="https://github.com/appdevexpert/notepin" data-track="github_clicked" data-location="repo"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7 3 12l5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>github.com / … / notepin</a>
+          <p>Mac and iPhone app for the Plaud NotePin. Bluetooth sync, on-device Whisper.</p>
+          <pre class="code">git clone …/notepin.git
+cd notepin/apple &amp;&amp; xcodegen</pre>
+          <div class="meta"><span>GPL-3.0</span><span>Swift</span><span>Latest: 1.0</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section alt" id="buy">
+    <div class="inner">
+      <div class="price">
+        <div class="left">
+          <h3>NotePin for Mac</h3>
+          <div class="amount"><strong>$9.99</strong><span>once</span></div>
+          <p>No subscription. No trial: you get your key right after paying.</p>
+          <!-- BUY_URL -->
+          <div class="buy"><a class="btn" href="https://buy.polar.sh/polar_cl_ouHOF16Wv46QdPp3HbmBjzGyU1V9Cw4yL5FD110ZOIY" data-track="buy_clicked" data-location="price">Buy for $9.99</a></div>
+          <p class="small">Already bought? Your key and download are in your purchase email.</p>
+        </div>
+        <ul class="includes">
+          <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m4.5 12.5 4.5 4.5L19.5 6.5"/></svg>Unlimited syncing and transcription</li>
+          <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m4.5 12.5 4.5 4.5L19.5 6.5"/></svg>One Mac. Move it to a new Mac any time</li>
+          <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m4.5 12.5 4.5 4.5L19.5 6.5"/></svg>All 1.x updates, installed automatically</li>
+          <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m4.5 12.5 4.5 4.5L19.5 6.5"/></svg>Works offline after setup</li>
+          <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m4.5 12.5 4.5 4.5L19.5 6.5"/></svg>Claude notes with your own plan or key (optional)</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="faq">
+    <div class="inner">
+      <div class="heading">
+        <h2>Questions</h2>
+      </div>
+      <div class="faq">
+        <div class="qa"><h3>Do I still need the Plaud app?</h3><p>Only once. During setup you sign in to Plaud so your pin can be unlocked. After that, NotePin copies recordings without the Plaud app or the internet.</p></div>
+        <div class="qa"><h3>Does my audio leave my Mac?</h3><p>No. Recordings and transcripts stay on your Mac. If you turn on Claude notes, only the transcript text is sent to Claude, never the audio.</p></div>
+        <div class="qa"><h3>Can it harm my pin?</h3><p>It only reads from the pin. It never deletes, formats or updates anything on it.</p></div>
+        <div class="qa"><h3>Which Plaud devices does it support?</h3><p>It is built and tested on the original Plaud NotePin. Other Plaud recorders are not supported yet.</p></div>
+        <div class="qa"><h3>Is it really open source?</h3><p>Yes. The full source is on GitHub under GPL-3.0. You can build it for free; the $9.99 app is the signed, ready-to-run version.</p></div>
+        <div class="qa"><h3>Is NotePin made by Plaud?</h3><p>No. It is an independent app and is not affiliated with Plaud.</p></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="inner">
+    <div class="links">
+      <a class="brand" href="/" aria-label="NotePin home">
+        <svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#FFE14D"/><rect x="32" y="16" width="36" height="68" rx="18" fill="#1A1A18"/><rect x="42" y="36" width="16" height="5" rx="2.5" fill="#FFE14D"/><rect x="42" y="47.5" width="16" height="5" rx="2.5" fill="#FFE14D"/><rect x="42" y="59" width="9" height="5" rx="2.5" fill="#FFE14D"/></svg>
+        <span>NotePin</span>
+      </a>
+      <span class="space"></span>
+      <a class="foot-link" href="/changelog">Changelog</a>
+      <!-- GITHUB_URL -->
+      <a class="foot-link" href="https://github.com/appdevexpert/notepin" data-track="github_clicked" data-location="footer">GitHub</a>
+      <a class="foot-link" href="/privacy">Privacy</a>
+      <a class="foot-link" href="https://www.gnu.org/licenses/gpl-3.0.html" rel="license">License: GPL-3.0</a>
+      <!-- CONTACT_EMAIL -->
+      <a class="foot-link" href="mailto:satya@notepin.dev">Contact</a>
+    </div>
+    <p>An independent app. Not made by, or affiliated with, Plaud. Plaud and NotePin are trademarks of their owners.</p>
+  </div>
+</footer>
+
+</body>
+</html>

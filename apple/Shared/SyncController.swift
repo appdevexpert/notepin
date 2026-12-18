@@ -18,6 +18,22 @@ final class SyncController: ObservableObject {
 
     enum Trigger { case manual, timer, pinConnected, appOpened }
 
+    /// What the menu bar panel shows.
+    enum State: Equatable {
+        case idle
+        case connecting
+        case copying(index: Int, count: Int, fraction: Double)
+        case recording
+        case notFound
+        /// Copying ended early (pin moved away, or the user stopped it). What was copied is kept.
+        case stopped(copied: Int, count: Int, byUser: Bool)
+        case bluetoothOff
+        case bluetoothDenied
+        /// The pin didn't accept the key (reset pin, or moved to another Plaud account).
+        case keyRejected
+        case failed(String)
+    }
+
     @Published private(set) var keys: KeyBundle?
     @Published private(set) var status = "Idle"
     @Published private(set) var progress: Double?
@@ -25,6 +41,10 @@ final class SyncController: ObservableObject {
     @Published private(set) var items: [RecordingStore.Item] = []
     @Published private(set) var lastSync: Date?
     @Published private(set) var lastError: String?
+    @Published private(set) var state: State = .idle
+    @Published private(set) var lastPulled = 0
+    private var stopRequested = false
+    private var copyPos: (Int, Int) = (0, 0)
     @Published private(set) var lines: [String] = []
     @Published private(set) var folder: URL
     @Published private(set) var battery: PinLink.Battery?
@@ -122,6 +142,7 @@ final class SyncController: ObservableObject {
         guard let engine, !busy else { return }
         if trigger == .timer || trigger == .appOpened, let last = lastSync, Date().timeIntervalSince(last) < 60 { return }
         busy = true; lastError = nil; progress = nil
+        state = .connecting; stopRequested = false; copyPos = (0, 0)
         let quiet = trigger != .manual
         if !quiet { Notifier.requestPermission() }   // asks once, on the first manual sync
         append("── sync (\(trigger)) ──")
@@ -150,12 +171,21 @@ final class SyncController: ObservableObject {
                 defaults.set(now, forKey: K.lastSync)
                 if let id = link?.peripheralID { defaults.set(id.uuidString, forKey: K.peripheral) }
                 items = store?.items ?? []
+                lastPulled = saved.count
+                state = stopRequested ? .stopped(copied: saved.count, count: copyPos.1, byUser: true) : .idle
                 status = saved.isEmpty ? "Up to date · \(Self.time(now))"
                     : "Pulled \(saved.count) recording\(saved.count == 1 ? "" : "s") · \(Self.time(now))"
                 if !saved.isEmpty {
-                    if quiet {
-                        Notifier.post("New NotePin recordings",
-                                      "\(saved.count) recording\(saved.count == 1 ? "" : "s") synced from your pin.")
+                    #if os(macOS)
+                    let willTranscribe = TranscriptionController.shared.activeModel != nil && TranscriptionController.shared.autoTranscribe
+                    #else
+                    let willTranscribe = false
+                    #endif
+                    if quiet && !willTranscribe {
+                        if UserDefaults.standard.object(forKey: "notify.new") as? Bool ?? true {
+                            Notifier.post("New NotePin recordings",
+                                          "\(saved.count) recording\(saved.count == 1 ? "" : "s") synced from your pin.")
+                        }
                     }
                     TranscriptionController.shared.newRecordings(saved)
                 }
@@ -165,7 +195,10 @@ final class SyncController: ObservableObject {
             } catch PlaudError.recording(let why) {
                 // Not a failure: the pin can't list while recording.
                 status = why.contains("still") || wait == 0 ? "NotePin is recording · checked \(Self.time(Date()))" : why
+                state = .recording
             } catch {
+                items = store?.items ?? []
+                state = Self.classify(error, manual: !quiet, stopped: stopRequested, copy: copyPos)
                 if quiet, case PlaudError.timeout(let what) = error, what.hasPrefix("NotePin not found") {
                     status = "Pin not nearby · checked \(Self.time(Date()))"
                 } else {
@@ -175,11 +208,34 @@ final class SyncController: ObservableObject {
             }
             busy = false
             progress = nil
+            stopRequested = false
             #if os(iOS)
             scheduleRearm()
             bg.end()
             #endif
         }
+    }
+
+    /// Stop now. Files already copied are kept; the rest copy next time.
+    func stop() {
+        guard busy else { return }
+        stopRequested = true
+        append("stop requested by user")
+        Task { await link?.disconnect() }
+    }
+
+    func dismissProblem() { if !busy { state = .idle } }
+
+    static func classify(_ error: Error, manual: Bool, stopped: Bool, copy: (Int, Int)) -> State {
+        if stopped { return .stopped(copied: max(0, copy.0 - 1), count: copy.1, byUser: true) }
+        let s = "\(error)"
+        if case PlaudError.bluetooth(let b) = error {
+            return b.contains("off") ? .bluetoothOff : (b.contains("authori") || b.contains("denied") || b.contains("permission")) ? .bluetoothDenied : .failed(b)
+        }
+        if s.contains("handshake rejected") || s.contains("different public key") || s.contains("bound to another account") { return .keyRejected }
+        if copy.1 > 0 { return .stopped(copied: max(0, copy.0 - 1), count: copy.1, byUser: false) }
+        if case PlaudError.timeout(let what) = error, what.hasPrefix("NotePin not found") { return manual ? .notFound : .idle }
+        return manual ? .failed(s) : .idle
     }
 
     private func setBattery(_ b: PinLink.Battery) {
@@ -195,11 +251,17 @@ final class SyncController: ObservableObject {
         case let .downloading(i, n, rx, total):
             status = "Downloading \(i) of \(n)"
             progress = total > 0 ? Double(rx) / Double(total) : nil
+            copyPos = (i, n)
+            state = .copying(index: i, count: n, fraction: (Double(i - 1) + (progress ?? 0)) / Double(max(1, n)))
+        case .recording:
+            status = phase.description
+            state = .recording
         case .done, .failed:
             break
         default:
             status = phase.description
             progress = nil
+            if case .copying = state {} else { state = .connecting }
         }
     }
 
@@ -225,6 +287,17 @@ final class SyncController: ObservableObject {
         }
     }
 
+    /// Keys fetched from the Plaud account during setup.
+    func adopt(_ b: KeyBundle) throws {
+        try KeyStore.save(b)
+        keys = b
+        makeLink()
+        autoSyncChanged()
+        lastError = nil
+        state = .idle
+        append("keys for pin \(b.maskedSerial) stored")
+    }
+
     func forgetKeys() {
         KeyStore.clear()
         keys = nil
@@ -239,7 +312,20 @@ final class SyncController: ObservableObject {
         openStore()
     }
 
+    /// Minutes between automatic checks (Settings › General).
+    static var interval: TimeInterval {
+        let m = UserDefaults.standard.integer(forKey: "sync.minutes")
+        return TimeInterval((m > 0 ? m : 15) * 60)
+    }
+    func intervalChanged() { autoSyncChanged() }
+
     func reloadItems() { items = store?.items ?? [] }
+
+    func trash(_ item: RecordingStore.Item) {
+        do { try store?.trash(item.session); append("moved \(item.session) to the Trash (pin copy untouched)") }
+        catch { append("trash \(item.session) failed: \(error)") }
+        reloadItems()
+    }
 
     #if os(iOS)
     /// Key hand-off from the Mac: scripts/push_keys_to_iphone.sh copies notepin-keys.json into this app's
@@ -276,7 +362,7 @@ final class SyncController: ObservableObject {
         #if os(macOS)
         timer?.invalidate(); timer = nil
         guard autoSync, keys != nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: Self.macInterval, repeats: true) { _ in
+        timer = Timer.scheduledTimer(withTimeInterval: Self.interval, repeats: true) { _ in
             MainActor.assumeIsolated { SyncController.shared.syncNow(.timer) }
         }
         #else

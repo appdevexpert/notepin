@@ -1,0 +1,26 @@
+# NotePin
+
+> NotePin is a Mac app for the Plaud NotePin. It copies recordings straight off the pin over Bluetooth, transcribes them on the Mac with Whisper, and keeps every file. No minute limits, no subscription, nothing uploaded. It is open source (GPL-3.0); the signed, ready-to-run app costs $9.99 once.
+
+NotePin is an independent app. It is not made by, or affiliated with, Plaud. Plaud and NotePin are trademarks of their owners.
+
+## Facts
+
+- What it does: syncs recordings from a Plaud NotePin to a Mac over Bluetooth (every 15 minutes while the pin is near), transcribes them on-device with Whisper, and shows notes and transcript side by side. Every transcript line links to the moment it was said.
+- Optional notes: summaries, decisions and to-dos written by Claude, using the user's own Claude plan or API key. Only transcript text is sent to Claude, never audio.
+- Price: $9.99 USD, one-time purchase. One Mac (can be moved to a new Mac any time). No subscription, no trial. Includes all 1.x updates.
+- Requirements: macOS 14 or later. The original Plaud NotePin. Other Plaud recorders are not supported yet.
+- Setup: about five minutes. Sign in to Plaud once so the pin can be unlocked; after that NotePin works without the Plaud app or the internet. Speech models are a one-time download of 150 MB to 650 MB.
+- Safety: NotePin only reads from the pin. It never deletes, formats or updates anything on it.
+- Privacy: recordings, transcripts and titles stay on the Mac. The app sends anonymous product-usage events only (screens and features used, app version, macOS version); never audio, transcripts, titles or Plaud credentials.
+- Open source: the full source is on GitHub under GPL-3.0 and can be built for free.
+
+## Links
+
+- Website: https://www.notepin.dev/
+- Changelog: https://www.notepin.dev/changelog
+- Changelog feed (RSS): https://www.notepin.dev/changelog.xml
+- Privacy: https://www.notepin.dev/privacy
+- Source code: https://github.com/appdevexpert/notepin
+- Download: https://github.com/appdevexpert/notepin/releases/latest
+- License: https://www.gnu.org/licenses/gpl-3.0.html

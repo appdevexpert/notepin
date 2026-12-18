@@ -1,0 +1,12 @@
+// Copy to Official.xcconfig (git-ignored) to build a signed, licensed release.
+
+CODE_SIGN_IDENTITY = Developer ID Application
+DEVELOPMENT_TEAM = YOURTEAMID
+OTHER_CODE_SIGN_FLAGS = --timestamp
+
+NP_LICENSE_REQUIRED[config=Release] = YES
+NP_POLAR_ORG = your-polar-organization-id
+NP_POSTHOG_KEY = phc_your_project_key
+// xcconfig treats // as a comment, so URLs need the $() trick.
+NP_FEED_URL = https:/$()/example.com/appcast.xml
+NP_UPDATE_KEY = your-sparkle-ed25519-public-key

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>NotePin</title>
+    <link>https://www.notepin.dev/</link>
+    <description>NotePin app updates</description>
+    <language>en</language>
+    <!-- Sparkle items go here, newest first. -->
+    <item>
+      <title>Version 1.0.1</title>
+      <pubDate>Fri, 18 Dec 2026 14:51:01 GMT</pubDate>
+      <sparkle:version>2</sparkle:version>
+      <sparkle:shortVersionString>1.0.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<p>Fixes Continue with Google and Continue with Apple when signing in to Plaud.</p>]]></description>
+      <enclosure url="https://github.com/appdevexpert/notepin/releases/download/v1.0.1/NotePin-1.0.1.zip" sparkle:edSignature="LQ+I+Tz2J+QIjaAB1e5hkSbu6Y6L6AlJZ2uS1aMmvRnqhK9mL/qQ0I1ORsu8A7DtuDisBrNR6MmNZcyAP2TwCQ==" length="4203144" type="application/octet-stream"/>
+    </item>
+    <item>
+      <title>Version 1.0</title>
+      <pubDate>Fri, 18 Dec 2026 12:54:41 GMT</pubDate>
+      <sparkle:version>1</sparkle:version>
+      <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<p>First release.</p>]]></description>
+      <enclosure url="https://github.com/appdevexpert/notepin/releases/download/v1.0/NotePin-1.0.zip" sparkle:edSignature="h6r1/pRzS8iys5PRdPXrTxERScxxmIN14aq6VvCDF+QTtxi60GJLbQROGTOHwhkD2yzm0p69M1VWZsu3+E9OAA==" length="4197735" type="application/octet-stream"/>
+    </item>
+  </channel>
+</rss>

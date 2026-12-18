@@ -8,13 +8,18 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    DEVELOPMENT_TEAM: 34MJDM3T45
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 packages:
   PlaudKit:
     path: PlaudKit
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.6.0
+  PostHog:
+    url: https://github.com/PostHog/posthog-ios
+    from: 3.0.0
 targets:
   NotePinBar:
     type: application
@@ -27,19 +32,69 @@ targets:
         product: PlaudTranscribe
       - package: PlaudKit
         product: PlaudInsights
+      - package: Sparkle
+        product: Sparkle
+      - package: PostHog
+        product: PostHog
     info:
       path: NotePinBar/Info.plist
       properties:
-        CFBundleDisplayName: NotePin Bar
+        CFBundleDisplayName: NotePin
+        CFBundleName: NotePin
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
+        NSHumanReadableCopyright: GPL-3.0. An independent app, not made or endorsed by Plaud.
+        SUFeedURL: $(NP_FEED_URL)
+        SUPublicEDKey: $(NP_UPDATE_KEY)
+        SUEnableInstallerLauncherService: false
+        CFBundleURLTypes:
+          - CFBundleURLName: com.appeneure.notepin
+            CFBundleURLSchemes: [notepin]
         LSApplicationCategoryType: public.app-category.productivity
-        NSBluetoothAlwaysUsageDescription: NotePin Bar connects to your Plaud NotePin to download your recordings.
+        NSBluetoothAlwaysUsageDescription: Bluetooth is used to find your pin and copy its recordings.
+        NPLicenseRequired: $(NP_LICENSE_REQUIRED)
+        NPPolarOrganization: $(NP_POLAR_ORG)
+        NPPostHogKey: $(NP_POSTHOG_KEY)
+    # Signing, license, analytics and update settings: Config/NotePin.xcconfig.
+    configFiles:
+      Debug: Config/NotePin.xcconfig
+      Release: Config/NotePin.xcconfig
     settings:
+      configs:
+        Release:
+          # Xcode otherwise adds get-task-allow, which notarization rejects.
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.appeneure.notepinbar
+        PRODUCT_NAME: NotePin
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: Apple Development
-        ENABLE_HARDENED_RUNTIME: NO
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: NotePinBar/NotePin.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      - name: Sign Sparkle helpers
+        basedOnDependencyAnalysis: false
+        script: |
+          # Sparkle's helpers ship ad-hoc signed. The installer and notarization need them
+          # signed with this app's identity, inside-out, before Xcode signs the app itself.
+          set -e
+          [ "${CODE_SIGNING_ALLOWED}" = "NO" ] && exit 0
+          ID="${EXPANDED_CODE_SIGN_IDENTITY}"
+          [ -z "$ID" ] || [ "$ID" = "-" ] || [ -z "${DEVELOPMENT_TEAM}" ] && exit 0
+          F="${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/Sparkle.framework/Versions/B"
+          [ -d "$F" ] || exit 0
+          # Already ours (incremental build)? Leave it, or we would break the app's seal.
+          codesign -dv "$F/../../" 2>&1 | grep -q "TeamIdentifier=${DEVELOPMENT_TEAM}" && exit 0
+          S="codesign -f -s $ID -o runtime --timestamp"
+          $S "$F/XPCServices/Installer.xpc"
+          $S --preserve-metadata=entitlements "$F/XPCServices/Downloader.xpc"
+          $S "$F/Autoupdate"
+          $S "$F/Updater.app"
+          $S "$F/../../"
   NotePinSync:
     type: application
     platform: iOS
